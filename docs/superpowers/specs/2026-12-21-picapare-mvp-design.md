@@ -17,7 +17,7 @@ Alasan arsitektur ini dipilih dibanding meniru langsung kompetitor:
 - **Platform referensi lain** (RTINGS, NanoReview, TechPowerUp, Notebookcheck, DisplaySpecifications, SoundGuys, EU EPREL) masing-masing unggul di satu silo, namun belum ada yang menggabungkan akurasi schema-driven multi-kategori, perbandingan 2–10 item yang enak di mobile/tablet/desktop, multi-currency + RTL global, scheduled ingestion anti-duplikasi, dan **Admin MCP** dalam satu codebase terpadu.
 
 Stack dasar mengikuti starter yang sudah terpasang di repo:
-- **Backend:** `laravel-rust` 0.4 (`database-postgres`, `redis`, `sqs`, **`s3`**), PostgreSQL (`JSONB` + GIN index), Tokio, Serde, S3-compatible object storage (AWS S3 / Cloudflare R2 / MinIO via `AWS_*` & `AWS_URL`).
+- **Backend:** `laravel-rust` 0.4 (`database-sqlite`, `redis`, `sqs`, **`s3`**), **SQLite (WAL mode)** dengan kolom `JSON` + B-Tree indexes + partial/expression unique indexes, Tokio, Serde, S3-compatible object storage (AWS S3 / Cloudflare R2 / MinIO via `AWS_*` & `AWS_URL`), serta deployment berbasis **Docker**.
 - **Frontend:** Inertia v3 (SSR-ready), React 19, TypeScript, Tailwind CSS v4, `vite-plus`, **Bun** sebagai JS package manager & runner, **shadcn/ui Base UI** (`@base-ui/react`, style `base-lyra`), `motion` (`motion/react`).
 
 ---
@@ -180,7 +180,13 @@ Aturan fallback deterministik: `requested_locale` → `en` → `id` → nilai no
 
 ---
 
-## 6. Skema Database PostgreSQL (Hybrid Relational + Typed Spec Schema + JSONB)
+## 6. Skema Database SQLite (WAL Mode — Hybrid Relational + Typed Spec Schema + JSON)
+
+Konfigurasi koneksi default:
+- `DB_CONNECTION=sqlite`
+- `DATABASE_URL=sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal&busy_timeout=5000`
+- `SESSION_DRIVER=database`, `CACHE_STORE=database`, `QUEUE_CONNECTION=database` (nol dependency DB eksternal wajib saat deployment Docker satu node; opsional Redis bila scale-out).
+- Filtering dinamis di kolom JSON memakai `json_extract(base_specs, '$.<key>')` dengan allow-list key dari `spec_definitions.is_filterable` + indeks B-Tree pada kolom relasional utama. Partial unique index & expression unique index didukung penuh oleh SQLite (`WHERE is_default = 1`, `WHERE is_primary = 1 AND variant_id IS NULL`, `COALESCE(variant_id, 0)`).
 
 ```mermaid
 erDiagram
@@ -316,7 +322,7 @@ erDiagram
 5. **`brands`:** `id`, `slug` unique, `name`, `logo_url` nullable, `website_url` nullable, `country_code` nullable, timestamps.
 6. **`spec_groups`:** `id`, `category_id` FK, `slug`, `name` JSONB, `score_weight` float, `sort_order`, timestamps. Unique `(category_id, slug)`.
 7. **`spec_definitions`:** `id`, `category_id` FK, `spec_group_id` FK, `key`, `label` JSONB, `tooltip` JSONB, `data_type` (`number|integer|boolean|string|enum|multi_enum`), `unit` nullable, `polarity` (`higher_better|lower_better|enum_rank|boolean_yes|info_only`), `enum_rank_map` JSONB (map nilai enum → angka rank), `scoring_weight` float, `norm_config` JSONB (`{ "min": f64, "max": f64, "curve": "linear"|"log"|"percentile" }`), `is_key_spec` bool, `is_chartable` bool, `is_filterable` bool, `sort_order`, timestamps. Unique `(category_id, key)`.
-8. **`products`:** `id`, `category_id` FK, `brand_id` FK, `slug` unique, `canonical_key` unique (`{brand_slug}:{normalized_model_code}`), `gtin` nullable unique, `model_code`, `name`, `summary` JSONB, `release_date` nullable, `status` (`draft|published|archived`), `base_specs` JSONB (**GIN index**), `spec_provenance` JSONB (map `spec_key -> "official"|"lab_tested"|"benchmark"|"estimated"`), `locked_fields` JSONB (array string nama field / `specs.{key}` yang tidak boleh ditimpa sync otomatis), `computed_scores` JSONB (skor total default + map `group_slug -> 0..100`), `data_completeness` float (`0.0..100.0`), timestamps. Index B-Tree pada `(category_id, status)`, `(brand_id)`, `(data_completeness)`.
+8. **`products`:** `id`, `category_id` FK, `brand_id` FK, `slug` unique, `canonical_key` unique (`{brand_slug}:{normalized_model_code}`), `gtin` nullable unique, `model_code`, `name`, `summary` JSON, `release_date` nullable, `status` (`draft|published|archived`), `base_specs` JSON, `spec_provenance` JSON (map `spec_key -> "official"|"lab_tested"|"benchmark"|"estimated"`), `locked_fields` JSON (array string nama field / `specs.{key}` yang tidak boleh ditimpa sync otomatis), `computed_scores` JSON (skor total default + map `group_slug -> 0..100`), `data_completeness` float (`0.0..100.0`), timestamps. Index B-Tree pada `(category_id, status)`, `(brand_id)`, `(data_completeness)`.
 9. **`product_variants`:** `id`, `product_id` FK cascade, `slug`, `label` (mis. `"12GB / 256GB — Titanium Black"` atau `"65 inch"`), `sku` nullable, `gtin` nullable unique, `is_default` bool, `base_price_usd_cents` bigint, `spec_overrides` JSONB, `computed_scores` JSONB, `sort_order`, timestamps. Unique `(product_id, slug)` + **partial unique index** `ON product_variants (product_id) WHERE is_default = true`.
 10. **`variant_regional_prices`:** `id`, `variant_id` FK cascade, `currency` (`IDR|EUR|USD|JPY|SAR|AED`), `amount_minor` bigint, `source` (`manual|mcp|connector`), `updated_at`. Unique `(variant_id, currency)`.
 11. **`product_images`:** `id`, `product_id` FK cascade, `variant_id` nullable FK set null, `storage_disk` (`s3|public`, dikontrol `PICAPARE_MEDIA_DISK`: default `s3` di produksi via `AWS_BUCKET`/`AWS_ENDPOINT`/`AWS_URL`, fallback `public` untuk dev/test lokal tanpa kredensial S3), `path_or_url` (key objek kanonik `products/{category_slug}/{product_slug}/{content_hash}.webp`; pola serupa `blog/{post_slug}/{content_hash}.webp` untuk cover blog), `source_url` nullable (URL resmi asal sebelum di-mirror), `content_hash` (SHA-256 isi file gambar **setelah kompresi** untuk dedup aset di S3), `alt_text` JSONB, `is_primary` bool, `sort_order`, timestamps. Unique `(product_id, content_hash)`. **Invarian domain & keamanan (`src/actions/products.rs` dan `src/actions/media.rs`):**
@@ -387,7 +393,7 @@ erDiagram
 Trait async Rust yang menerima konfigurasi & HTTP client, mengembalikan daftar `CanonicalProductPayload` (termasuk `source_name`, `external_id`, `gtin`, `brand_slug`, `model_code`, `category_slug`, `name`, `specs`, `provenance`, `variants`, `images`, `reviews`).
 
 ### Algoritma Deduplikasi 3-Lapis (`src/actions/ingestion.rs`)
-Setiap record diproses dalam transaksi PostgreSQL:
+Setiap record diproses dalam transaksi SQLite:
 1. Cari `product_external_refs(source_name, external_id)`.
 2. Jika tidak ketemu dan `gtin` ada, cari `products.gtin`.
 3. Jika tidak ketemu, cari `products.canonical_key` (`normalize(brand_slug) + ":" + normalize(model_code)`).
@@ -478,7 +484,17 @@ Di fase awal implementasi, dokumentasi agen disusun ringkas dengan *progressive 
 
 ---
 
-## 12. What's Left to the Builder
+## 12. Deployment Docker
+
+Picapare dideploy sebagai container Docker terpadu dengan volume persisten untuk file SQLite WAL dan media lokal dev/fallback:
+- **`Dockerfile` (multi-stage):** stage 1 (`oven/bun`) menjalankan `bun install --frozen-lockfile && bun run build:ssr`; stage 2 (`rust`) membangun binary release (`cargo build --release`); stage 3 (`debian:bookworm-slim`) hanya membawa binary release, `public/`, `resources/views/`, `bootstrap/ssr/`, `docker/entrypoint.sh`, serta runtime `ca-certificates` & `curl` untuk healthcheck.
+- **`.dockerignore`:** mengecualikan `target/`, `node_modules/`, `.git/`, `.worktrees/`, `.env`, dan file database lokal `storage/app/*.sqlite*`.
+- **`docker/entrypoint.sh`:** membuat direktori `storage/app` dan `storage/logs`, menjalankan `./picabooth-compare migrate --force` (atau perintah override bila container dipakai sebagai `queue` / `scheduler`), lalu `exec` proses utama.
+- **`docker-compose.yml`:** mendefinisikan service `app` (`SERVER_HOST=0.0.0.0`, `SERVER_PORT=8000`, healthcheck `GET /up`), `queue` (`./picabooth-compare queue:work`), `scheduler` (`./picabooth-compare schedule:work`), seluruhnya berbagi volume persisten `picapare_storage:/app/storage` untuk SQLite WAL, ditambah profil opsional `s3` (`minio`) untuk pengujian S3-compatible lokal.
+
+---
+
+## 13. What's Left to the Builder
 
 Hal-hal berikut sengaja diserahkan kepada implementer tanpa perlu kembali ke pengguna:
 - Nilai presisi palet warna 10 seri grafik & rasio kontras light/dark selama lulus **WCAG AA**.

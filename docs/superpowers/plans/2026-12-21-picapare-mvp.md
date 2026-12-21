@@ -4,9 +4,9 @@
 
 **Goal:** Build Picapare MVP — a global multi-category product comparison platform (`2..=10` items) with standalone category/product pages, live variant switching, adaptive flat-boxy charts, 4-language RTL + 6-currency pricing, blog CMS, S3 compressed image mirroring with always-on UI fallback, scheduled enrich-only/feed ingestion with 3-tier deduplication, Web Admin panel (`/admin`), and an AI-harness-ready Admin MCP server (`2025-03-26`).
 
-**Architecture:** Single `laravel-rust` 0.4 modular monolith (`database-postgres`, `redis`, `sqs`, `s3`) backed by PostgreSQL hybrid relational + `JSONB` schema registry (`spec_definitions`). All mutation paths (Web Admin, public share endpoint, Scheduler/Jobs, and dual-transport MCP HTTP/stdio) share `src/actions/*`. The Inertia v3 + React 19 + Tailwind v4 frontend uses Bun, shadcn/ui Base UI (`base-lyra`, `0px` radius), `motion/react` section in/out animations, and a throttled animated ASCII footer.
+**Architecture:** Single `laravel-rust` 0.4 modular monolith (`database-sqlite`, `redis`, `sqs`, `s3`) backed by **SQLite (WAL mode)** hybrid relational + `JSON` schema registry (`spec_definitions`), packaged for **Docker** deployment. All mutation paths (Web Admin, public share endpoint, Scheduler/Jobs, and dual-transport MCP HTTP/stdio) share `src/actions/*`. The Inertia v3 + React 19 + Tailwind v4 frontend uses Bun, shadcn/ui Base UI (`base-lyra`, `0px` radius), `motion/react` section in/out animations, and a throttled animated ASCII footer.
 
-**Tech Stack:** Rust (`laravel-rust` 0.4, Tokio, Serde, `image`, `webp`, `sha2`, `hex`, `url`, `base64`, `rust_decimal`), PostgreSQL 18 (`JSONB` + GIN + partial unique indexes), Redis, S3-compatible object storage, Bun 1.4+, React 19, TypeScript, Inertia v3 (SSR-ready), Tailwind CSS v4, `vite-plus`, shadcn/ui Base UI (`@base-ui/react`, `base-lyra`), `motion` (`motion/react`).
+**Tech Stack:** Rust (`laravel-rust` 0.4, Tokio, Serde, `image`, `webp`, `sha2`, `hex`, `url`, `base64`, `rust_decimal`), **SQLite (WAL mode, `JSON` + partial/expression unique indexes)**, S3-compatible object storage, **Docker / Docker Compose**, Bun 1.4+, React 19, TypeScript, Inertia v3 (SSR-ready), Tailwind CSS v4, `vite-plus`, shadcn/ui Base UI (`@base-ui/react`, `base-lyra`), `motion` (`motion/react`).
 
 **Spec:** [2026-12-21-picapare-mvp-design.md](file:///home/salju/project/picabooth-compare/docs/superpowers/specs/2026-12-21-picapare-mvp-design.md)
 
@@ -35,7 +35,8 @@
 | --- | --- | --- |
 | Agent docs | `AGENTS.md`, `.agents/rules/{design-system,domain-and-data,admin-mcp-and-sync}.md` | Concise repo rules, stack commands, hard invariants, context pointers |
 | Config | `src/config/picapare.rs`, `src/config/mod.rs`, `.env.example` | FX endpoint, EPREL endpoint, feed source, media disk, GeoIP headers, MCP CORS/limits |
-| Migrations | `database/migrations/2026_12_21_*` | Forward-only schema for all 16 tables + GIN & partial unique indexes |
+| Migrations | `database/migrations/2026_12_21_*` | Forward-only SQLite schema for all tables + B-Tree & partial/expression unique indexes |
+| Deployment | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Multi-stage Docker production build + persistent SQLite WAL storage volume |
 | Models | `src/models/{user,admin_api_token,exchange_rate,category,brand,spec_schema,product,product_media,comparison,blog,sync_run,mod}.rs` | Models, `LocalizedText`, enums, policies, factories |
 | Actions | `src/actions/{localization,exchange_rates,media,reviews,variants,products,scoring,ingestion,admin_tokens,comparisons,blog,mod}.rs` | Single source of truth for business logic across HTTP, Admin, Scheduler, MCP |
 | Ingestion | `src/services/ingestion/{mod,eprel,structured_feed}.rs` | `SourceConnector` trait, enrich-only EU EPREL client, JSON feed reader |
@@ -68,7 +69,7 @@
   Follow `writing-for-agents`: keep `AGENTS.md` lean with updated `bun`/`cargo`/`laravel` commands, directory map (`src/actions/`, `src/mcp/`, `src/services/ingestion/`, `resources/js/components/`), hard invariants, and sharp context pointers into `.agents/rules/*.md` and `.agents/skills/*/SKILL.md`.
 
 - [ ] **Step 2: Update `Cargo.toml` dependencies**
-  Add `"s3"` to `laravel-rust` features (`["database-postgres", "redis", "sqs", "s3"]`), and add `image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }`, `webp = "0.3"` (or `image` WebP encoding if supported — verify exact encoder API before Step 5), `sha2 = "0.10"`, `hex = "0.4"`, `url = "2"`, `base64 = "0.22"`, `rust_decimal = { version = "1", features = ["serde-with-str"] }`, `ipnet = "2"`. Keep `[lib] name = "app"`.
+  Add `"s3"` to `laravel-rust` features (keep `"database-sqlite"` already switched in baseline: `["database-sqlite", "redis", "sqs", "s3"]`), and add `image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }`, `webp = "0.3"` (or `image` WebP encoding if supported — verify exact encoder API before Step 5), `sha2 = "0.10"`, `hex = "0.4"`, `url = "2"`, `base64 = "0.22"`, `rust_decimal = { version = "1", features = ["serde-with-str"] }`, `ipnet = "2"`. Keep `[lib] name = "app"`.
 
 - [ ] **Step 3: Migrate JS toolchain to Bun and install frontend dependencies**
   Remove `package-lock.json`, update `.github/workflows/ci.yml` from `npm` to `bun install --frozen-lockfile` / `bun run`, and run:
@@ -101,36 +102,36 @@
 
 ---
 
-### Task 2: `PicapareConfig` & PostgreSQL Forward-Only Migrations (All Schema Tables)
+### Task 2: `PicapareConfig` & SQLite Forward-Only Migrations (All Schema Tables)
 
 **Files:**
-- Create: `src/config/picapare.rs`, `database/migrations/2026_12_21_000001_...` through `2026_12_21_000010_...`, `tests/schema_constraints.rs`
+- Create: `src/config/picapare.rs`, `database/migrations/2026_12_21_000001_...` through `2026_12_21_000009_...`, `tests/schema_constraints.rs`
 - Modify: `src/config/mod.rs`, `.env.example`, `src/testing.rs`
 
 **Interfaces:**
 - Produces:
   - `src/config/picapare.rs`: `#[config::section] pub struct Picapare` with fields `media_disk: String` (`PICAPARE_MEDIA_DISK`, default `"public"` in local, `"s3"` in prod), `fx_api_url: String` (default `"https://open.er-api.com/v6/latest/USD"`), `fx_api_key: Option<String>`, `eprel_api_base: String` (default `"https://eprel.ec.europa.eu/api"`), `feed_source: Option<String>`, `feed_bearer_token: Option<String>`, `geo_ip_headers: Vec<String>`, `eu_country_codes: Vec<String>`, `mcp_allowed_origins: Vec<String>`, `mcp_rate_limit_per_min: u32`
-  - All PostgreSQL tables matching Spec Section 6 (`users.role`, `admin_api_tokens`, `exchange_rates`, `categories`, `brands`, `spec_groups`, `spec_definitions`, `products`, `product_variants`, `variant_regional_prices`, `product_images`, `product_reviews`, `product_benchmarks`, `product_external_refs`, `sync_runs`, `comparisons`, `blog_categories`, `blog_tags`, `blog_posts`, `blog_post_tag`)
+  - All SQLite tables matching Spec Section 6 (`users.role`, `admin_api_tokens`, `exchange_rates`, `categories`, `brands`, `spec_groups`, `spec_definitions`, `products`, `product_variants`, `variant_regional_prices`, `product_images`, `product_reviews`, `product_benchmarks`, `product_external_refs`, `sync_runs`, `comparisons`, `blog_categories`, `blog_tags`, `blog_posts`, `blog_post_tag`)
 
 - [ ] **Step 1: Write failing schema constraint test (`tests/schema_constraints.rs`)**
   Test via raw `db::query` inside `#[laravel::test]`:
-  - `partial_unique_indexes_and_gin_index_exist`: checks `pg_indexes` for GIN index on `products.base_specs`, partial unique index on `product_variants (product_id) WHERE is_default = true`, partial unique index on `product_images (product_id) WHERE is_primary = true AND variant_id IS NULL`, unique `(product_id, content_hash)` on `product_images`, unique `(product_id, canonical_url)` on `product_reviews`, unique `(source_name, external_id)` on `product_external_refs`, and expression unique index on `product_benchmarks`.
+  - `partial_unique_and_expression_indexes_exist`: checks `sqlite_master` (`type = 'index'`) for B-Tree indexes on `products (category_id, status)`, partial unique index on `product_variants (product_id) WHERE is_default = 1`, partial unique index on `product_images (product_id) WHERE is_primary = 1 AND variant_id IS NULL`, unique `(product_id, content_hash)` on `product_images`, unique `(product_id, canonical_url)` on `product_reviews`, unique `(source_name, external_id)` on `product_external_refs`, and expression unique index on `product_benchmarks` (`COALESCE(variant_id, 0)`). Also inserts duplicate default variants / duplicate primary images / duplicate review URLs to verify SQLite rejects them.
 
 - [ ] **Step 2: Run test to verify it fails**
   Run: `cargo test --test schema_constraints`
   Expected: FAIL (missing tables / indexes).
 
 - [ ] **Step 3: Create `src/config/picapare.rs`, register in `src/config/mod.rs`, update `.env.example` & `src/testing.rs`**
-  Add `PICAPARE_*` variables to `.env.example` and override `("PICAPARE_MEDIA_DISK", "public")` in `src/testing.rs` so tests stay deterministic without S3 credentials.
+  Add `PICAPARE_*` variables to `.env.example` and keep `("DB_CONNECTION", "sqlite")`, `("DATABASE_URL", "sqlite::memory:")`, and override `("PICAPARE_MEDIA_DISK", "public")` in `src/testing.rs` so tests stay deterministic without S3 credentials.
 
-- [ ] **Step 4: Generate and implement forward-only migrations under `database/migrations/`**
-  Check `<docs>/migrations.md` & `<docs>/schema.md` for exact `laravel-rust` 0.4 builders (`table.jsonb(...)`, `tx.execute(...)` for PostgreSQL `CREATE INDEX ... USING gin` and partial/expression unique indexes). Group cleanly:
+- [ ] **Step 4: Generate and implement forward-only SQLite migrations under `database/migrations/`**
+  Check `<docs>/migrations.md` & `<docs>/schema.md` for exact `laravel-rust` 0.4 builders (`table.json(...)`, `tx.execute(...)` for SQLite partial/expression unique indexes). Group cleanly:
   1. `add_role_to_users_and_create_admin_api_tokens`
   2. `create_exchange_rates_table`
   3. `create_categories_and_brands_tables`
   4. `create_spec_schema_tables` (`spec_groups`, `spec_definitions`)
-  5. `create_products_and_variants_tables` (`products` + GIN index on `base_specs`, `product_variants` + partial unique `is_default`, `variant_regional_prices`)
-  6. `create_product_media_reviews_and_benchmarks_tables` (`product_images` with `source_url` & `content_hash` + partial unique `is_primary`, `product_reviews`, `product_benchmarks`)
+  5. `create_products_and_variants_tables` (`products` + B-Tree index `(category_id, status)`, `product_variants` + partial unique `is_default = 1`, `variant_regional_prices`)
+  6. `create_product_media_reviews_and_benchmarks_tables` (`product_images` with `source_url` & `content_hash` + partial unique `is_primary = 1 AND variant_id IS NULL`, `product_reviews`, `product_benchmarks`)
   7. `create_ingestion_tables` (`product_external_refs`, `sync_runs`)
   8. `create_comparisons_table`
   9. `create_blog_tables` (`blog_categories`, `blog_tags`, `blog_posts`, `blog_post_tag`)
@@ -141,7 +142,7 @@
 
 - [ ] **Step 6: Commit**
   ```bash
-  git add src/config/picapare.rs src/config/mod.rs .env.example src/testing.rs database/migrations/ tests/schema_constraints.rs && git commit -m "feat: add Picapare config and PostgreSQL schema migrations"
+  git add src/config/picapare.rs src/config/mod.rs .env.example src/testing.rs database/migrations/ tests/schema_constraints.rs && git commit -m "feat: add Picapare config and SQLite schema migrations"
   ```
 
 ---
@@ -583,4 +584,39 @@
 - [ ] **Step 5: Commit**
   ```bash
   git add resources/js/layouts/AdminLayout.tsx resources/js/pages/Admin/ && git commit -m "feat: add Web Admin panel UI with S3 media uploader and MCP harness snippet generator"
+  ```
+
+---
+
+### Task 15: Docker Production Deployment (`Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml`)
+
+**Files:**
+- Create: `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml`
+
+**Interfaces:**
+- Consumes: Release binary (`target/release/picabooth-compare`), Vite + SSR assets (`public/build/`, `bootstrap/ssr/`), `resources/views/`, SQLite WAL path `storage/app/database.sqlite`
+- Produces: Multi-stage Docker build + Compose stack (`app` with `/up` healthcheck, `queue`, `scheduler`, shared `picapare_storage:/app/storage` volume, optional `s3` MinIO profile)
+
+- [ ] **Step 1: Write `.dockerignore`**
+  Exclude `target/`, `node_modules/`, `.git/`, `.worktrees/`, `.superpowers/`, `.env`, `storage/app/*.sqlite*`, `storage/logs/*.log`.
+
+- [ ] **Step 2: Write multi-stage `Dockerfile` and `docker/entrypoint.sh`**
+  - Stage 1 (`oven/bun:1-slim` or `oven/bun:latest`): copy `package.json`, `bun.lock`, frontend sources, run `bun install --frozen-lockfile && bun run build:ssr`.
+  - Stage 2 (`rust:bookworm` / matching rust-version): build release binary `cargo build --release --locked`.
+  - Stage 3 (`debian:bookworm-slim`): install `ca-certificates`, `curl`; copy binary, `public/`, `resources/views/`, `bootstrap/ssr/`, `docker/entrypoint.sh`; create `/app/storage/{app,logs}`; expose `8000`; set `SERVER_HOST=0.0.0.0`, `SERVER_PORT=8000`, `DB_CONNECTION=sqlite`, `DATABASE_URL=sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal&busy_timeout=5000`; set `ENTRYPOINT ["/app/docker/entrypoint.sh"]`, `CMD ["/app/picabooth-compare"]`, `HEALTHCHECK` against `http://127.0.0.1:8000/up`.
+  - `docker/entrypoint.sh` (`chmod +x`): ensure storage dirs exist; run `/app/picabooth-compare migrate --force` when starting the web server (`$1` equals `/app/picabooth-compare` with no subcommand), then `exec "$@"`.
+
+- [ ] **Step 3: Write `docker-compose.yml`**
+  Define `app`, `queue` (`command: ["/app/picabooth-compare", "queue:work"]`), `scheduler` (`command: ["/app/picabooth-compare", "schedule:work"]`) sharing named volume `picapare_storage:/app/storage`, plus optional `minio` service under `profiles: ["s3"]`.
+
+- [ ] **Step 4: Verify syntax & Compose config**
+  Run:
+  ```bash
+  bash -n docker/entrypoint.sh && (command -v docker >/dev/null && docker compose config -q && echo "COMPOSE_OK" || echo "DOCKER_NOT_INSTALLED_SYNTAX_CHECKED")
+  ```
+  Expected: exits 0 cleanly (and run `docker build` if Docker daemon is running).
+
+- [ ] **Step 5: Commit**
+  ```bash
+  git add Dockerfile .dockerignore docker/entrypoint.sh docker-compose.yml && git commit -m "chore: add multi-stage Docker and Compose deployment setup for SQLite WAL"
   ```
