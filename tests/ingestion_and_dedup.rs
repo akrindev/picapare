@@ -5,8 +5,8 @@ use app::actions::media::compress_image;
 use app::actions::products::{UpsertProductInput, read_locked_fields, upsert_product};
 use app::jobs::{RecalculateCategoryScoresJob, RunSourceConnectorJob};
 use app::models::{
-    Category, LocalizedText, Product, ProductExternalRef, ProductImage, ProductReview, ProductStatus, ProductVariant,
-    SpecDataType, SpecDefinition, SpecGroup, SpecPolarity, SyncRun, SyncStatus,
+    Category, LocalizedText, Product, ProductBenchmark, ProductExternalRef, ProductImage, ProductReview, ProductStatus,
+    ProductVariant, SpecDataType, SpecDefinition, SpecGroup, SpecPolarity, SyncRun, SyncStatus,
 };
 use app::services::ingestion::{
     CanonicalProductPayload, EprelConnector, IngestionImageInput, SourceConnector, StructuredFeedConnector,
@@ -252,6 +252,13 @@ async fn structured_feed_deduplicates_via_external_ref_gtin_and_canonical_key(
                     "metric": "single_core",
                     "score": 2200.0,
                     "source": "lab_tested"
+                },
+                {
+                    "variant_slug": "256gb",
+                    "suite": "geekbench6",
+                    "metric": "multi_core",
+                    "score": 7100.0,
+                    "source": "lab_tested"
                 }
             ]
         },
@@ -332,6 +339,29 @@ async fn structured_feed_deduplicates_via_external_ref_gtin_and_canonical_key(
         .expect("phone A created");
     assert_eq!(phone_a.status, ProductStatus::Draft);
     assert_eq!(phone_a.computed_scores["total_metrics"], 2);
+
+    let phone_a_variant = ProductVariant::query()
+        .filter(ProductVariant::product_id.eq(phone_a.id) & ProductVariant::slug.eq("256gb"))
+        .first()
+        .await?
+        .expect("phone A 256gb variant");
+    assert_eq!(
+        ProductBenchmark::query()
+            .filter(ProductBenchmark::product_id.eq(phone_a.id))
+            .count()
+            .await?,
+        2
+    );
+    let variant_bench = ProductBenchmark::query()
+        .filter(
+            ProductBenchmark::product_id.eq(phone_a.id)
+                & ProductBenchmark::variant_id.eq(phone_a_variant.id)
+                & ProductBenchmark::metric.eq("multi_core"),
+        )
+        .first()
+        .await?
+        .expect("variant-scoped benchmark created for new product and variant");
+    assert_eq!(variant_bench.score, 7100.0);
 
     // Running exact same feed a second time skips all 3 rows via source_hash.
     let second_run = run_connector(&connector, &client, "public").await?;

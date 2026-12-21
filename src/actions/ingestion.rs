@@ -5,8 +5,8 @@ use laravel::model::{create, update};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::actions::media::{HttpClient, mirror_from_url};
-use crate::actions::products::{UpsertProductInput, read_locked_fields, upsert_product};
+use crate::actions::media::{CompressedImage, HttpClient, fetch_and_compress_image, store_compressed_product_image};
+use crate::actions::products::{UpsertProductInput, read_locked_fields, upsert_benchmark, upsert_product};
 use crate::actions::reviews::upsert_review;
 use crate::actions::variants::upsert_variant;
 use crate::config::picapare::Picapare;
@@ -82,7 +82,16 @@ pub async fn run_connector(
         };
         let ext_label = payload.external_id.trim();
 
-        let result = db::transaction(async |_| Box::pin(process_record(connector, payload, client, disk)).await).await;
+        let result = match prepare_record_images(connector, payload, client).await {
+            Ok(PreparedRecord::Skipped) => Ok(RecordOutcome::Skipped),
+            Ok(PreparedRecord::Ready { source_hash, images }) => {
+                db::transaction(async |_| {
+                    Box::pin(process_record(connector, payload, &source_hash, &images, disk)).await
+                })
+                .await
+            }
+            Err(err) => Err(err),
+        };
 
         match result {
             Ok(RecordOutcome::Created { category_id }) => {
@@ -136,10 +145,61 @@ pub async fn run_connector(
     Ok(sync_run)
 }
 
-async fn process_record(
+enum PreparedRecord {
+    Skipped,
+    Ready {
+        source_hash: String,
+        images: Vec<CompressedImage>,
+    },
+}
+
+async fn prepare_record_images(
     connector: &dyn SourceConnector,
     payload: &CanonicalProductPayload,
     client: &HttpClient,
+) -> laravel::Result<PreparedRecord> {
+    let source_name = if payload.source_name.trim().is_empty() {
+        connector.name()
+    } else {
+        payload.source_name.trim()
+    };
+    let external_id = payload.external_id.trim();
+    if external_id.is_empty() {
+        return Err(laravel::Error::msg("external_id cannot be empty"));
+    }
+
+    let source_hash = compute_source_hash(payload)?;
+
+    // Check Tier 1 external ref before downloading images so unchanged rows avoid network I/O.
+    if let Some(ext_ref) = ProductExternalRef::query()
+        .filter(ProductExternalRef::source_name.eq(source_name) & ProductExternalRef::external_id.eq(external_id))
+        .first()
+        .await?
+        && ext_ref.source_hash == source_hash
+    {
+        return Ok(PreparedRecord::Skipped);
+    }
+
+    let mut images = Vec::with_capacity(if connector.is_enrich_only() {
+        0
+    } else {
+        payload.images.len()
+    });
+    if !connector.is_enrich_only() {
+        for img in &payload.images {
+            let compressed = Box::pin(fetch_and_compress_image(&img.source_url, client)).await?;
+            images.push(compressed);
+        }
+    }
+
+    Ok(PreparedRecord::Ready { source_hash, images })
+}
+
+async fn process_record(
+    connector: &dyn SourceConnector,
+    payload: &CanonicalProductPayload,
+    source_hash: &str,
+    compressed_images: &[CompressedImage],
     disk: &str,
 ) -> laravel::Result<RecordOutcome> {
     let source_name = if payload.source_name.trim().is_empty() {
@@ -159,7 +219,6 @@ async fn process_record(
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
     let canon_key = canonical_key(&payload.brand_slug, &payload.model_code);
-    let source_hash = compute_source_hash(payload)?;
 
     // 3-tier deduplication lookup: external_ref -> gtin -> canonical_key.
     let existing_ref = ProductExternalRef::query()
@@ -194,7 +253,7 @@ async fn process_record(
             existing_ref,
             source_name,
             external_id,
-            &source_hash,
+            source_hash,
             &payload.specs,
         ))
         .await;
@@ -247,12 +306,13 @@ async fn process_record(
         status: None,
         base_specs: payload.specs.clone(),
         spec_provenance: payload.provenance.clone(),
-        benchmarks: payload.benchmarks.clone(),
+        benchmarks: Vec::new(),
         lock_edited_fields: false,
     }))
     .await?;
 
     let mut variant_ids_by_slug: HashMap<String, u64> = HashMap::new();
+    let mut variant_slugs_by_requested: HashMap<String, String> = HashMap::new();
     for raw_variant in &payload.variants {
         let mut variant_input = raw_variant.clone();
         let requested_slug = variant_input.slug.trim().to_owned();
@@ -267,21 +327,36 @@ async fn process_record(
         }
 
         let variant = Box::pin(upsert_variant(&product, variant_input)).await?;
-        variant_ids_by_slug.insert(requested_slug, variant.id);
+        variant_ids_by_slug.insert(requested_slug.clone(), variant.id);
         variant_ids_by_slug.insert(variant.slug.clone(), variant.id);
+        variant_slugs_by_requested.insert(requested_slug, variant.slug);
     }
 
-    for img in &payload.images {
+    for benchmark in &payload.benchmarks {
+        let mut benchmark_input = benchmark.clone();
+        if let Some(requested_slug) = benchmark_input
+            .variant_slug
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            && let Some(resolved_variant_slug) = variant_slugs_by_requested.get(requested_slug)
+        {
+            benchmark_input.variant_slug = Some(resolved_variant_slug.clone());
+        }
+        Box::pin(upsert_benchmark(product.id, benchmark_input)).await?;
+    }
+
+    for (img, compressed) in payload.images.iter().zip(compressed_images.iter()) {
         let variant_id =
             resolve_image_variant_id(product.id, img.variant_slug.as_deref(), &variant_ids_by_slug).await?;
-        Box::pin(mirror_from_url(
+        Box::pin(store_compressed_product_image(
             &product,
             variant_id,
-            &img.source_url,
+            compressed,
+            Some(&img.source_url),
             img.alt_text.clone(),
             img.is_primary,
             img.sort_order,
-            client,
             disk,
         ))
         .await?;
@@ -291,7 +366,7 @@ async fn process_record(
         Box::pin(upsert_review(product.id, review.clone())).await?;
     }
 
-    upsert_external_ref(existing_ref, product.id, source_name, external_id, &source_hash).await?;
+    upsert_external_ref(existing_ref, product.id, source_name, external_id, source_hash).await?;
 
     if was_existing {
         Ok(RecordOutcome::Updated {

@@ -303,7 +303,7 @@ pub async fn upsert_product(input: UpsertProductInput) -> laravel::Result<Produc
     .await
 }
 
-async fn upsert_benchmark(product_id: u64, input: BenchmarkInput) -> laravel::Result<()> {
+pub async fn upsert_benchmark(product_id: u64, input: BenchmarkInput) -> laravel::Result<()> {
     let suite = input.suite.trim();
     let metric = input.metric.trim();
     let source = input.source.trim();

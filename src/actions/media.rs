@@ -162,20 +162,15 @@ where
     Ok((parsed, resolved_ips))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn store_product_image_bytes(
-    product: &Product,
-    variant_id: Option<u64>,
-    raw: &[u8],
-    source_url: Option<&str>,
-    alt_text: LocalizedText,
-    is_primary: bool,
-    sort_order: i32,
-    disk: &str,
-) -> laravel::Result<ProductImage> {
+pub async fn fetch_and_compress_image(source_url: &str, client: &HttpClient) -> laravel::Result<CompressedImage> {
+    let raw = fetch_safe_image_bytes(source_url, client).await?;
+    compress_image_blocking(raw).await
+}
+
+async fn validate_image_target(product: &Product, variant_id: Option<u64>) -> laravel::Result<(String, String)> {
     let category = Category::find_or_fail(product.category_id).await?;
-    let category_slug = validate_path_segment(&category.slug, "category slug")?;
-    let product_slug = validate_path_segment(&product.slug, "product slug")?;
+    let category_slug = validate_path_segment(&category.slug, "category slug")?.to_owned();
+    let product_slug = validate_path_segment(&product.slug, "product slug")?.to_owned();
 
     if let Some(vid) = variant_id {
         let belongs = ProductVariant::query()
@@ -190,7 +185,21 @@ pub async fn store_product_image_bytes(
         }
     }
 
-    let compressed = compress_image_blocking(raw.to_vec()).await?;
+    Ok((category_slug, product_slug))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn store_compressed_product_image(
+    product: &Product,
+    variant_id: Option<u64>,
+    compressed: &CompressedImage,
+    source_url: Option<&str>,
+    alt_text: LocalizedText,
+    is_primary: bool,
+    sort_order: i32,
+    disk: &str,
+) -> laravel::Result<ProductImage> {
+    let (category_slug, product_slug) = validate_image_target(product, variant_id).await?;
 
     if let Some(existing) = find_product_image_by_hash(product.id, &compressed.content_hash).await? {
         return Ok(existing);
@@ -242,6 +251,32 @@ pub async fn store_product_image_bytes(
             Err(err)
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn store_product_image_bytes(
+    product: &Product,
+    variant_id: Option<u64>,
+    raw: &[u8],
+    source_url: Option<&str>,
+    alt_text: LocalizedText,
+    is_primary: bool,
+    sort_order: i32,
+    disk: &str,
+) -> laravel::Result<ProductImage> {
+    let _ = validate_image_target(product, variant_id).await?;
+    let compressed = compress_image_blocking(raw.to_vec()).await?;
+    store_compressed_product_image(
+        product,
+        variant_id,
+        &compressed,
+        source_url,
+        alt_text,
+        is_primary,
+        sort_order,
+        disk,
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
