@@ -1,48 +1,70 @@
-# Laravel for Rust Application
+# Picapare — Laravel for Rust Application
 
-This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
+Full-stack multi-category product comparison platform built on `laravel-rust` 0.4, SQLite (WAL), S3-compatible object storage, Inertia v3 + React 19 + TypeScript + Tailwind CSS v4, Bun, and shadcn/ui Base UI (`base-lyra`).
 
 ## Project Layout
 
-- `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
-- `src/http/handlers/` — Request handlers organized by resource.
-- `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
-- `src/models/` — Database models and factories.
-- `src/config/` — Application configuration structs.
-- `src/console/` — Console commands.
-- `src/events/` & `src/listeners/` — Application events and listeners.
-- `database/migrations/` — Database migrations.
-- `resources/js/pages/` — Inertia React page components.
+- `src/app.rs` — App configuration, migrations, auth guards (`session` + `admin_token`), routes, middleware, scheduler.
+- `src/config/` — App configs including `picapare.rs` (FX API, EPREL endpoint, feed source, Geo-IP headers, default locale/currency, MCP CORS/rate limits).
+- `src/routes/` — `web.rs`, `api.rs`, `channels.rs`.
+- `src/http/middleware/` — `handle_inertia_requests.rs`, `resolve_locale_and_currency.rs`, `ensure_admin.rs`.
+- `src/http/handlers/` — Lean resource-oriented public handlers and `admin/` handlers.
+- `src/models/` — Domain models, enums, policies, and factories (one cohesive file per domain).
+- `src/actions/` — Single reusable business-logic layer called by HTTP, Web Admin, Scheduler, and Admin MCP.
+- `src/jobs/` — Queued jobs (`SyncExchangeRatesJob`, `RunSourceConnectorJob`, `RecalculateCategoryScoresJob`, `MirrorProductImageJob`).
+- `src/services/ingestion/` — `SourceConnector` trait plus `eprel.rs` and `structured_feed.rs`.
+- `src/mcp/` — Admin MCP server (`2025-03-26`, JSON-RPC 2.0, Streamable HTTP + stdio dispatcher).
+- `src/console/` — Scheduled tasks and CLI commands (`mcp:serve`, `mcp:token`, `picapare:admin`, `picapare:sync`).
+- `database/migrations/` — Forward-only SQLite migrations.
+- `resources/js/pages/` — Inertia React pages (public + `Admin/`).
+- `resources/js/components/` — `ui/` (Base UI `base-lyra` primitives + `<ProductImage />`), `compare/`, `charts/`, `product/`, `motion/`, `blog/`, `admin/`.
+- `resources/js/lib/` — `cn` utility, i18n, currency formatting, scoring helpers.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands
 
-- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
-- Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
-- Lint Rust: `cargo clippy --all-targets`
-- Format Rust: `cargo fmt`
-- Typecheck frontend: `npm run types:check`
-- Lint/format frontend: `npm run check` / `npm run check:fix`
-- Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Rust tests: `cargo test` (filter by name: `cargo test <pattern>`)
+- App CLI: `laravel <command>` (or `cargo run -- <command>` if `laravel` CLI is absent)
+- Rust lint/fmt: `cargo clippy --all-targets` / `cargo fmt`
+- JS install: `bun install` (`bun.lock` is the sole lockfile)
+- Frontend typecheck: `bun run types:check`
+- Frontend lint/format: `bun run check` / `bun run check:fix`
+- Frontend build: `bun run build` / `bun run build:ssr`
+
+## Hard Invariants
+
+- **Zero border-radius:** Every UI primitive, modal, badge, input, tooltip, progress bar, and chart bar stays `0px` (`rounded-none`).
+- **Base UI (`base-lyra`):** Use `@base-ui/react` primitives via `shadcn/ui` (`components.json` style `base-lyra`), never Radix.
+- **RTL logical styling:** Use Tailwind logical properties (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`, `text-end`, `border-s`, `border-e`).
+- **Media invariant & S3 mirror:** A `published` product requires `>= 1` image; product/blog images are compressed to WebP (`<= 1600px`) and stored via `PICAPARE_MEDIA_DISK` (`s3` in prod, `public` fallback locally). Render every image via `<ProductImage />` with its flat `0px` SVG fallback.
+- **SSRF guard:** Remote image mirroring permits only `https://`, blocks private/loopback/link-local/metadata IPs after DNS resolution, caps size at 5 MB, and checks MIME type.
+- **Scoring honesty:** Missing spec values (`null`) renormalize group weights instead of scoring `0`.
+- **Single mutation path:** Route HTTP, Web Admin, Scheduler, and MCP mutations through `src/actions/*`.
+- **Ingestion safety:** Enforce 3-layer canonical dedup and preserve `products.locked_fields` on automated sync; `EprelConnector` is enrich-only for existing `smart-tvs` and `refrigerators`.
 
 ## Conventions
 
-- Check the installed framework docs first. Never guess Laravel for Rust APIs from Laravel PHP or other Rust frameworks—use the `writing-laravel-rust-apps` skill to locate and read the exact Markdown docs for the installed `laravel-rust` version.
-- Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's factory and policy in the same file as the model, and group small sets of events or listeners together rather than splitting every type into its own file.
-- Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.
-- Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
-- Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
+- Check installed `laravel-rust` Markdown docs first via `writing-laravel-rust-apps`; never guess APIs from PHP Laravel or other Rust frameworks.
+- Check sibling files before adding code; keep a model's factory and policy in the same file as the model.
+- Keep handlers resource-oriented (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`); extract focused sub-resource modules for non-CRUD operations.
+- Write direct, idiomatic Rust with shallow modules and sparse comments reserved for non-obvious *why*.
+- Write HTTP feature tests with subsystem fakes (`queue::fake`, `mail::fake`, fake HTTP, local storage) rather than network calls or framework-behavior tests.
 
-## Skills
+## Rules (Read When Triggered)
 
-Load the relevant skill under `.agents/skills/` when working on these areas:
+- **UI components, styling, CSS tokens, RTL layout, motion, footer, or charts:** read `.agents/rules/design-system.md`.
+- **Models, migrations, spec schemas, variants, pricing, FX, scoring, images, reviews, or `LocalizedText`:** read `.agents/rules/domain-and-data.md`.
+- **Web Admin auth, MCP server/tokens/tools, `SourceConnector`, ingestion sync, or `locked_fields`:** read `.agents/rules/admin-mcp-and-sync.md`.
 
-- `writing-laravel-rust-apps` — Locating version-matched framework docs, application structure, resource handlers, action functions, and Rust style.
-- `database-and-models` — Models, typed queries, relationships, forward-only migrations, schema builder, and factories.
-- `validation-and-input` — Typed request bodies (`Valid<T>`), query structs (`Query<T>`), authorization hooks, and custom rules.
-- `auth-and-authorization` — Session/request authentication, auth pages, `#[policy]` structs, and permission checks.
-- `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
-- `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
-- `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
-- `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
+## Skills (Load When Triggered)
+
+Load under `.agents/skills/<name>/SKILL.md`:
+
+- `writing-laravel-rust-apps` — framework docs lookup, app layout, resource handlers, action functions, Rust style.
+- `database-and-models` — models, typed queries, relations, migrations, schema builder, factories.
+- `validation-and-input` — `Valid<T>`, `Query<T>`, authorization hooks, custom rules.
+- `auth-and-authorization` — session/token auth, auth pages, `#[policy]`, permission checks.
+- `queues-and-workflows` — queued jobs, workflows, events, listeners, scheduled tasks.
+- `testing-laravel-rust-apps` — feature tests, factories, seeders, subsystem fakes.
+- `inertia-frontend` — Inertia v3 + React + TypeScript pages, forms, shared props, Vite Plus.
+- `upgrading-laravel-rust` — upgrading `laravel-rust` and migrating breaking changes.
