@@ -59,7 +59,7 @@ function DialogContent({
                 {showCloseButton && (
                     <DialogPrimitive.Close
                         data-slot="dialog-close"
-                        render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}
+                        render={<Button variant="ghost" className="absolute top-2 end-2" size="icon-sm" />}
                     >
                         <XIcon />
                         <span className="sr-only">Close</span>
@@ -71,7 +71,7 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
-    return <div data-slot="dialog-header" className={cn('flex flex-col gap-1 text-left', className)} {...props} />;
+    return <div data-slot="dialog-header" className={cn('flex flex-col gap-1 text-start', className)} {...props} />;
 }
 
 function DialogFooter({
