@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod blog_posts;
 pub mod categories;
 pub mod comparisons;
