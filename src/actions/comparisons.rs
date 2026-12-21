@@ -5,10 +5,15 @@ use laravel::model::{create, update};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::models::{Category, Comparison, LocalizedText, Product, ProductVariant};
+use crate::models::{Category, Comparison, LocalizedText, Product, ProductStatus, ProductVariant};
 
 pub const MIN_COMPARISON_ITEMS: usize = 2;
 pub const MAX_COMPARISON_ITEMS: usize = 10;
+
+#[derive(Debug, thiserror::Error, laravel::errors::Status)]
+#[error("{0}")]
+#[status(422)]
+pub struct ComparisonInputError(pub String);
 
 fn default_true() -> bool {
     true
@@ -127,6 +132,101 @@ pub async fn resolve_and_upsert_featured(
     }
 
     save_comparison(category.id, &items, short_slug, title, is_featured).await
+}
+
+pub async fn find_or_create_shared(
+    category_slug: &str,
+    title: Option<LocalizedText>,
+    raw_items: &[ComparisonItemInput],
+) -> laravel::Result<Comparison> {
+    let category = load_comparable_category(category_slug)
+        .await
+        .map_err(|err| ComparisonInputError(err.to_string()))?;
+
+    let mut items = Vec::new();
+    let mut seen_products = BTreeSet::new();
+    for raw in raw_items {
+        let product = if let Some(pid) = raw.product_id {
+            Product::query()
+                .filter(Product::id.eq(pid) & Product::status.eq(ProductStatus::Published))
+                .first()
+                .await?
+                .ok_or_else(|| ComparisonInputError(format!("unknown published product id `{pid}`")))?
+        } else if let Some(slug) = raw.product_slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Product::query()
+                .filter(Product::slug.eq(slug) & Product::status.eq(ProductStatus::Published))
+                .first()
+                .await?
+                .ok_or_else(|| ComparisonInputError(format!("unknown published product slug `{slug}`")))?
+        } else {
+            return Err(
+                ComparisonInputError("each comparison item requires product_id or product_slug".to_owned()).into(),
+            );
+        };
+
+        if product.category_id != category.id {
+            return Err(ComparisonInputError(format!(
+                "product `{}` does not belong to category `{}`",
+                product.slug, category.slug
+            ))
+            .into());
+        }
+
+        if !seen_products.insert(product.id) {
+            continue;
+        }
+
+        let variant_id = if let Some(vid) = raw.variant_id {
+            ensure_variant_belongs(vid, &product)
+                .await
+                .map_err(|err| ComparisonInputError(err.to_string()))?;
+            Some(vid)
+        } else if let Some(vslug) = raw.variant_slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let variant = ProductVariant::query()
+                .filter(ProductVariant::product_id.eq(product.id) & ProductVariant::slug.eq(vslug))
+                .first()
+                .await?
+                .ok_or_else(|| {
+                    ComparisonInputError(format!("unknown variant `{vslug}` for product `{}`", product.slug))
+                })?;
+            Some(variant.id)
+        } else {
+            None
+        };
+
+        items.push(ComparisonItem {
+            product_id: product.id,
+            variant_id,
+        });
+    }
+
+    validate_item_count(items.len()).map_err(|err| ComparisonInputError(err.to_string()))?;
+
+    let items_hash = compute_items_hash(category.id, &items);
+    let serialized_items = serde_json::to_value(&items)
+        .map_err(|err| laravel::Error::msg(format!("failed to serialize comparison items: {err}")))?;
+
+    db::transaction(async |_| {
+        if let Some(existing) = Comparison::query()
+            .filter(Comparison::items_hash.eq(&items_hash))
+            .first()
+            .await?
+        {
+            return Ok(existing);
+        }
+
+        let short_slug = format!("cmp-{}", &items_hash[..10]);
+        create!(Comparison {
+            category_id: category.id,
+            short_slug,
+            items_hash,
+            items: serialized_items,
+            title,
+            is_featured: false,
+        })
+        .await
+    })
+    .await
 }
 
 pub async fn upsert_featured(input: UpsertFeaturedComparisonInput) -> laravel::Result<Comparison> {

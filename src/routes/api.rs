@@ -1,11 +1,15 @@
 use laravel::auth::Authenticate;
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::mcp;
+use crate::http::handlers::{mcp, search};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+    route
+        .get("/search", search::index)
+        .middleware(Throttle::per_minute(60).bucket("search"));
 }
 
 pub fn mcp_routes(route: &mut Router) {

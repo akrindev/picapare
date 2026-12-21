@@ -1,5 +1,6 @@
 pub mod admin_tokens;
 pub mod blog;
+pub mod catalog;
 pub mod comparisons;
 pub mod exchange_rates;
 pub mod ingestion;

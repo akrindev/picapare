@@ -2,6 +2,7 @@ use laravel::inertia::{self, Props, RootPage, props};
 use laravel::prelude::*;
 use laravel::view::{Html, ViewData};
 
+use crate::actions::catalog::{load_category_tree, load_last_fx_sync};
 use crate::actions::exchange_rates::load_shared_rate_map;
 use crate::actions::localization::{ResolvedPreferences, resolve_from_request};
 use crate::config::picapare::Picapare;
@@ -17,6 +18,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             resolve_from_request(request, config)
         });
         let exchange_rates = load_shared_rate_map().await?;
+        let last_fx_sync = load_last_fx_sync().await?;
+        let categories = load_category_tree(prefs.locale).await?;
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
@@ -25,6 +28,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             dir => prefs.dir,
             currency => prefs.currency.as_str(),
             exchangeRates => exchange_rates,
+            lastFxSync => last_fx_sync,
+            categories => categories,
         })
     }
 

@@ -395,6 +395,24 @@ pub async fn set_primary_image(image_id: u64) -> laravel::Result<ProductImage> {
     .await
 }
 
+pub async fn image_url(storage_disk: &str, path_or_url: &str) -> Option<String> {
+    let trimmed = path_or_url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        return Some(trimmed.to_owned());
+    }
+
+    storage::disk(storage_disk)
+        .ok()?
+        .url(trimmed)
+        .await
+        .ok()
+        .map(|url| url.trim().to_owned())
+        .filter(|url| !url.is_empty())
+}
+
 pub async fn delete_image(image_id: u64) -> laravel::Result<()> {
     let deleted = db::transaction(async |_| {
         let image = ProductImage::find_or_fail(image_id).await?;
