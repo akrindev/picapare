@@ -176,7 +176,16 @@ async fn mcp_rejects_missing_invalid_expired_and_non_admin_tokens(app: Applicati
         0
     );
 
-    assert!(verify_bearer(&admin_plain).await?.is_some());
+    let first_auth = verify_bearer(&admin_plain).await?.expect("valid admin token");
+    let first_row = AdminApiToken::find_or_fail(first_auth.1.id).await?;
+    let first_used = first_row.last_used_at.expect("last_used_at populated");
+    let second_auth = verify_bearer(&admin_plain).await?.expect("debounced admin token");
+    assert_eq!(second_auth.1.last_used_at, Some(first_used));
+
+    app.travel(61.seconds());
+    let third_auth = verify_bearer(&admin_plain).await?.expect("refreshed admin token");
+    assert!(third_auth.1.last_used_at.expect("updated last_used_at") > first_used);
+
     assert!(verify_bearer("pcp_invalid").await?.is_none());
     assert!(verify_bearer(&expired_plain).await?.is_none());
     assert!(verify_bearer(&member_plain).await?.is_none());
@@ -258,14 +267,21 @@ async fn mcp_cors_honors_configured_origins(app: Application) -> laravel::Result
 
 #[laravel::test(app = app_with_tight_rate_limit)]
 async fn mcp_rate_limits_per_configured_limit(app: Application) -> laravel::Result<()> {
-    let admin = User::factory().admin().create().await?;
-    let (_tok, plain) = create_token(admin.id, "rate-test", None).await?;
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
 
-    app.post("/mcp").token(&plain).json(body.clone()).await.assert_ok();
-    app.post("/mcp").token(&plain).json(body.clone()).await.assert_ok();
+    // Throttle runs BEFORE auth so invalid-token floods are rejected with 429 before DB lookup.
     app.post("/mcp")
-        .token(&plain)
+        .token("pcp_invalid_flood")
+        .json(body.clone())
+        .await
+        .assert_unauthorized();
+    app.post("/mcp")
+        .token("pcp_invalid_flood")
+        .json(body.clone())
+        .await
+        .assert_unauthorized();
+    app.post("/mcp")
+        .token("pcp_invalid_flood")
         .json(body)
         .await
         .assert_too_many_requests();
@@ -357,9 +373,35 @@ async fn mcp_initialize_and_tools_list_expose_all_11_tools_with_json_schemas(app
         assert!(names.contains(&expected_name), "missing tool `{expected_name}`");
     }
     for tool in tools {
+        let tool_name = tool["name"].as_str().unwrap_or("");
         assert!(!tool["description"].as_str().unwrap_or("").is_empty());
         assert_eq!(tool["inputSchema"]["type"], json!("object"));
-        assert!(tool["inputSchema"]["properties"].is_object());
+        assert_eq!(
+            tool["inputSchema"]["additionalProperties"],
+            json!(false),
+            "tool `{tool_name}` missing top-level additionalProperties: false"
+        );
+        let props = tool["inputSchema"]["properties"]
+            .as_object()
+            .expect("properties object");
+        for (prop_name, prop_schema) in props {
+            assert!(
+                !prop_schema["description"].as_str().unwrap_or("").is_empty(),
+                "tool `{tool_name}` property `{prop_name}` missing description"
+            );
+            if prop_schema["type"] == json!("array") && prop_schema["items"]["type"] == json!("object") {
+                assert_eq!(
+                    prop_schema["items"]["additionalProperties"],
+                    json!(false),
+                    "tool `{tool_name}` array property `{prop_name}` items missing additionalProperties: false"
+                );
+            }
+        }
+        if tool_name == "manage_product_images" {
+            let mimes = props["mime_type"]["enum"].as_array().expect("mime_type enum");
+            assert!(!mimes.iter().any(|v| v == "image/avif"));
+            assert_eq!(mimes.len(), 3);
+        }
     }
 
     app.get("/mcp").token(&plain).await.assert_status(405);
@@ -861,6 +903,145 @@ async fn mcp_tools_call_upserts_product_variant_compressed_image_review_blog_and
     assert_eq!(cmp2["comparison"]["id"].as_u64(), Some(cmp1_id));
     assert_eq!(Comparison::query().count().await?, 1);
     assert!(Comparison::find_or_fail(cmp1_id).await?.is_featured);
+
+    // Explicit short_slug collision returns clean domain error instead of raw SQLite UNIQUE error.
+    let p3_data = parse_tool_json(
+        &mcp_call(
+            &app,
+            &plain,
+            24,
+            "upsert_product",
+            json!({
+                "category_slug": "gpus",
+                "brand_slug": "intel",
+                "canonical_key": "intel:arc-b580",
+                "model_code": "ARC-B580",
+                "name": "Arc B580",
+                "base_specs": { "vram_gb": 12, "tdp_w": 190 }
+            }),
+        )
+        .await,
+    );
+    let p3_slug = p3_data["product"]["slug"].as_str().expect("p3 slug").to_owned();
+    let other_cmp = parse_tool_json(
+        &mcp_call(
+            &app,
+            &plain,
+            25,
+            "upsert_featured_comparison",
+            json!({
+                "category_slug": "gpus",
+                "short_slug": "taken-slug",
+                "items": [
+                    { "product_slug": &p2_slug },
+                    { "product_slug": &p3_slug }
+                ],
+                "is_featured": true
+            }),
+        )
+        .await,
+    );
+    assert_eq!(other_cmp["comparison"]["short_slug"], json!("taken-slug"));
+
+    let collision = mcp_call(
+        &app,
+        &plain,
+        26,
+        "upsert_featured_comparison",
+        json!({
+            "category_slug": "gpus",
+            "short_slug": "taken-slug",
+            "items": [
+                { "product_slug": &product_slug, "variant_slug": "founders-edition" },
+                { "product_slug": &p2_slug }
+            ],
+            "is_featured": true
+        }),
+    )
+    .await;
+    assert_eq!(collision["result"]["isError"], json!(true));
+    let collision_msg = collision["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(
+        collision_msg.contains("already assigned to another comparison"),
+        "expected clean collision message, got `{collision_msg}`"
+    );
+
+    // Unsupported image/avif MIME is rejected cleanly.
+    let avif_res = mcp_call(
+        &app,
+        &plain,
+        27,
+        "manage_product_images",
+        json!({
+            "action": "add",
+            "product_slug": &product_slug,
+            "data_base64": "AAAA",
+            "mime_type": "image/avif"
+        }),
+    )
+    .await;
+    assert_eq!(avif_res["result"]["isError"], json!(true));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn mcp_stdio_loop_emits_only_valid_json_rpc_lines_and_silences_notifications(
+    _app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let (_parent, _gpus) = seed_gpu_category().await?;
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let inputs = [
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "stdio-test", "version": "1.0.0" }
+            }
+        })
+        .to_string(),
+        json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized"
+        })
+        .to_string(),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "list_categories", "arguments": {} }
+        })
+        .to_string(),
+        "   ".to_owned(),
+    ];
+    for line in inputs {
+        tx.send(Ok(line)).expect("send stdio line");
+    }
+    drop(tx);
+
+    let mut out = Vec::new();
+    app::mcp::serve_stdio_lines(rx, &mut out, &admin, "stdio").await?;
+
+    let text = String::from_utf8(out).expect("utf8 stdout");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "expected 2 JSON-RPC lines, got: {text:?}");
+
+    let init: Value = serde_json::from_str(lines[0]).expect("valid initialize JSON-RPC");
+    assert_eq!(init["jsonrpc"], json!("2.0"));
+    assert_eq!(init["id"], json!(1));
+    assert_eq!(init["result"]["protocolVersion"], json!("2025-03-26"));
+
+    let call: Value = serde_json::from_str(lines[1]).expect("valid tools/call JSON-RPC");
+    assert_eq!(call["jsonrpc"], json!("2.0"));
+    assert_eq!(call["id"], json!(2));
+    assert_eq!(call["result"]["isError"], json!(false));
+    let cats: Value = serde_json::from_str(call["result"]["content"][0]["text"].as_str().unwrap())?;
+    assert_eq!(cats["categories"][0]["slug"], json!("hardware"));
 
     Ok(())
 }

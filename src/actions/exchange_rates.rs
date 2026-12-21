@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 
 pub use laravel::http::client::Client as HttpClient;
-use laravel::model::row;
+use laravel::model::{create, row, update};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use serde::Serialize;
@@ -10,7 +10,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::config::picapare::Picapare;
-use crate::models::{Currency, ExchangeRate};
+use crate::models::{Currency, ExchangeRate, SyncRun, SyncStatus};
 
 pub const FX_TARGET_CURRENCIES: [Currency; 5] = [
     Currency::Idr,
@@ -80,6 +80,38 @@ pub async fn sync_from_provider(client: &HttpClient, config: &Picapare) -> larav
     .await?;
 
     Ok(FX_TARGET_CURRENCIES.len())
+}
+
+pub async fn sync_with_run(client: &HttpClient, config: &Picapare) -> laravel::Result<SyncRun> {
+    let mut run = create!(SyncRun {
+        connector: "exchange_rates",
+        status: SyncStatus::Running,
+        started_at: laravel::now().timestamp(),
+    })
+    .await?;
+
+    match sync_from_provider(client, config).await {
+        Ok(count) => {
+            update!(run {
+                status: SyncStatus::Succeeded,
+                finished_at: Some(laravel::now().timestamp()),
+                items_processed: count as i32,
+                items_updated: count as i32,
+            })
+            .await?;
+        }
+        Err(err) => {
+            let msg = err.to_string();
+            update!(run {
+                status: SyncStatus::Failed,
+                finished_at: Some(laravel::now().timestamp()),
+                error_summary: Some(msg),
+            })
+            .await?;
+        }
+    }
+
+    Ok(run)
 }
 
 pub fn resolve_variant_price(

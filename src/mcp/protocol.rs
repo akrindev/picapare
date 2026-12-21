@@ -1,5 +1,8 @@
+use std::io::Write;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
 use crate::mcp::tools::{self, ToolDispatchResult};
 use crate::models::User;
@@ -166,4 +169,34 @@ pub async fn dispatch_json_rpc(req: JsonRpcRequest, actor: &User, token_name: &s
             .id
             .map(|id| JsonRpcResponse::err(id, JSONRPC_METHOD_NOT_FOUND, format!("method not found: `{other}`"))),
     }
+}
+
+pub async fn serve_stdio_lines<W: Write>(
+    mut rx: mpsc::UnboundedReceiver<std::io::Result<String>>,
+    writer: &mut W,
+    actor: &User,
+    token_name: &str,
+) -> laravel::Result<()> {
+    while let Some(line_result) = rx.recv().await {
+        let line = line_result.map_err(|err| laravel::Error::msg(format!("failed to read stdin: {err}")))?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        let response = match serde_json::from_str::<JsonRpcRequest>(trimmed) {
+            Ok(req) => dispatch_json_rpc(req, actor, token_name).await,
+            Err(err) => Some(JsonRpcResponse::parse_error(format!("invalid JSON-RPC payload: {err}"))),
+        };
+
+        if let Some(resp) = response {
+            let encoded = serde_json::to_string(&resp)
+                .map_err(|err| laravel::Error::msg(format!("failed to serialize MCP response: {err}")))?;
+            writer.write_all(encoded.as_bytes())?;
+            writer.write_all(b"\n")?;
+            writer.flush()?;
+        }
+    }
+
+    Ok(())
 }

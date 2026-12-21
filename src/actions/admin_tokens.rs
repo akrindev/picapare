@@ -7,6 +7,7 @@ use crate::models::{AdminApiToken, User};
 
 pub const TOKEN_PREFIX: &str = "pcp_";
 const TOKEN_RANDOM_LEN: usize = 40;
+const LAST_USED_DEBOUNCE_SECS: i64 = 60;
 
 pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
@@ -68,6 +69,12 @@ pub async fn lookup_active_token(token: &str) -> laravel::Result<Option<(User, A
 
 pub async fn mark_token_used(token: &mut AdminApiToken) -> laravel::Result<()> {
     let now = laravel::now().timestamp();
+    if let Some(last_used_at) = token.last_used_at
+        && now.as_second() < last_used_at.as_second().saturating_add(LAST_USED_DEBOUNCE_SECS)
+    {
+        return Ok(());
+    }
+
     update!(token {
         last_used_at: Some(now),
     })

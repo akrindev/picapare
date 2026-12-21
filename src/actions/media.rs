@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::io::Cursor;
 use std::net::{IpAddr, SocketAddr};
@@ -8,7 +9,7 @@ use image::{DynamicImage, ExtendedColorType, ImageEncoder, ImageReader, Limits};
 use ipnet::{Ipv4Net, Ipv6Net};
 use laravel::db::{self, col, values};
 pub use laravel::http::client::{Client as HttpClient, reqwest};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::storage;
 use laravel::stream::TryStreamExt;
@@ -24,7 +25,7 @@ pub const MAX_IMAGE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
 pub const WEBP_QUALITY: f32 = 82.0;
 const JPEG_FALLBACK_QUALITY: u8 = 82;
 const MAX_REDIRECTS: usize = 5;
-const ALLOWED_IMAGE_MIMES: &[&str] = &["image/jpeg", "image/png", "image/webp"];
+pub const ALLOWED_IMAGE_MIMES: &[&str] = &["image/jpeg", "image/png", "image/webp"];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompressedImage {
@@ -325,6 +326,73 @@ pub async fn mirror_blog_cover(
 ) -> laravel::Result<String> {
     let raw = fetch_safe_image_bytes(source_url, client).await?;
     store_blog_cover_bytes(post_slug, &raw, disk).await
+}
+
+pub async fn reorder_images(product: &Product, image_ids: &[u64]) -> laravel::Result<Vec<ProductImage>> {
+    if image_ids.is_empty() {
+        return Err(laravel::Error::msg("reorder action requires non-empty image_ids"));
+    }
+
+    let mut seen = BTreeSet::new();
+    for &id in image_ids {
+        if !seen.insert(id) {
+            return Err(laravel::Error::msg(format!("duplicate image_id `{id}` in reorder")));
+        }
+    }
+
+    let existing = ProductImage::query()
+        .filter(ProductImage::product_id.eq(product.id))
+        .get()
+        .await?;
+    let valid_ids: BTreeSet<u64> = existing.iter().map(|img| img.id).collect();
+    for &id in image_ids {
+        if !valid_ids.contains(&id) {
+            return Err(laravel::Error::msg(format!(
+                "image `{id}` does not belong to product `{}`",
+                product.slug
+            )));
+        }
+    }
+
+    db::transaction(async |_| {
+        for (index, &image_id) in image_ids.iter().enumerate() {
+            db::table("product_images")
+                .filter(col("id").eq(image_id) & col("product_id").eq(product.id))
+                .update(values! { sort_order: index as i32 })
+                .await?;
+        }
+        Ok(())
+    })
+    .await?;
+
+    ProductImage::query()
+        .filter(ProductImage::product_id.eq(product.id))
+        .order_by(ProductImage::sort_order)
+        .order_by(ProductImage::id)
+        .get()
+        .await
+}
+
+pub async fn set_primary_image(image_id: u64) -> laravel::Result<ProductImage> {
+    db::transaction(async |_| {
+        let mut image = ProductImage::find(image_id)
+            .await?
+            .ok_or_else(|| laravel::Error::msg(format!("unknown image id `{image_id}`")))?;
+
+        let mut scope = db::table("product_images").filter(col("product_id").eq(image.product_id));
+        scope = match image.variant_id {
+            Some(vid) => scope.filter(col("variant_id").eq(vid)),
+            None => scope.filter(col("variant_id").is_null()),
+        };
+        scope
+            .filter(col("is_primary").eq(true))
+            .update(values! { is_primary: false })
+            .await?;
+
+        update!(image { is_primary: true }).await?;
+        Ok(image)
+    })
+    .await
 }
 
 pub async fn delete_image(image_id: u64) -> laravel::Result<()> {

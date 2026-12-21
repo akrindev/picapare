@@ -61,11 +61,18 @@ pub fn compute_items_hash(category_id: u64, items: &[ComparisonItem]) -> String 
     hex::encode(Sha256::digest(canonical.as_bytes()))
 }
 
-pub async fn resolve_items(
-    category_id: u64,
+pub async fn resolve_and_upsert_featured(
+    category_slug: &str,
+    short_slug: Option<String>,
+    title: Option<LocalizedText>,
     raw_items: &[ComparisonItemInput],
-) -> laravel::Result<Vec<ComparisonItem>> {
-    let mut resolved = Vec::with_capacity(raw_items.len());
+    is_featured: bool,
+) -> laravel::Result<Comparison> {
+    let category = load_comparable_category(category_slug).await?;
+    validate_item_count(raw_items.len())?;
+
+    let mut items = Vec::with_capacity(raw_items.len());
+    let mut seen_products = BTreeSet::new();
     for raw in raw_items {
         let product = if let Some(pid) = raw.product_id {
             Product::find(pid)
@@ -83,24 +90,22 @@ pub async fn resolve_items(
             ));
         };
 
-        if product.category_id != category_id {
+        if product.category_id != category.id {
             return Err(laravel::Error::msg(format!(
-                "product `{}` does not belong to category `{category_id}`",
-                product.slug
+                "product `{}` does not belong to category `{}`",
+                product.slug, category.slug
+            )));
+        }
+
+        if !seen_products.insert(product.id) {
+            return Err(laravel::Error::msg(format!(
+                "duplicate product id `{}` in comparison items",
+                product.id
             )));
         }
 
         let variant_id = if let Some(vid) = raw.variant_id {
-            let exists = ProductVariant::query()
-                .filter(ProductVariant::id.eq(vid) & ProductVariant::product_id.eq(product.id))
-                .exists()
-                .await?;
-            if !exists {
-                return Err(laravel::Error::msg(format!(
-                    "variant id `{vid}` does not belong to product `{}`",
-                    product.slug
-                )));
-            }
+            ensure_variant_belongs(vid, &product).await?;
             Some(vid)
         } else if let Some(vslug) = raw.variant_slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             let variant = ProductVariant::query()
@@ -115,38 +120,18 @@ pub async fn resolve_items(
             None
         };
 
-        resolved.push(ComparisonItem {
+        items.push(ComparisonItem {
             product_id: product.id,
             variant_id,
         });
     }
 
-    Ok(resolved)
+    save_comparison(category.id, &items, short_slug, title, is_featured).await
 }
 
 pub async fn upsert_featured(input: UpsertFeaturedComparisonInput) -> laravel::Result<Comparison> {
-    let category_slug = input.category_slug.trim();
-    if category_slug.is_empty() {
-        return Err(laravel::Error::msg("category_slug is required"));
-    }
-
-    if !(MIN_COMPARISON_ITEMS..=MAX_COMPARISON_ITEMS).contains(&input.items.len()) {
-        return Err(laravel::Error::msg(format!(
-            "comparison must contain between {MIN_COMPARISON_ITEMS} and {MAX_COMPARISON_ITEMS} items"
-        )));
-    }
-
-    let category = Category::query()
-        .filter(Category::slug.eq(category_slug))
-        .first()
-        .await?
-        .ok_or_else(|| laravel::Error::msg(format!("unknown category `{category_slug}`")))?;
-
-    if !category.is_comparable {
-        return Err(laravel::Error::msg(format!(
-            "category `{category_slug}` is not a comparable leaf category"
-        )));
-    }
+    let category = load_comparable_category(&input.category_slug).await?;
+    validate_item_count(input.items.len())?;
 
     let mut seen_products = BTreeSet::new();
     for item in &input.items {
@@ -162,33 +147,84 @@ pub async fn upsert_featured(input: UpsertFeaturedComparisonInput) -> laravel::R
             .ok_or_else(|| laravel::Error::msg(format!("unknown product id `{}`", item.product_id)))?;
         if product.category_id != category.id {
             return Err(laravel::Error::msg(format!(
-                "product `{}` does not belong to category `{category_slug}`",
-                product.slug
+                "product `{}` does not belong to category `{}`",
+                product.slug, category.slug
             )));
         }
 
         if let Some(vid) = item.variant_id {
-            let exists = ProductVariant::query()
-                .filter(ProductVariant::id.eq(vid) & ProductVariant::product_id.eq(product.id))
-                .exists()
-                .await?;
-            if !exists {
-                return Err(laravel::Error::msg(format!(
-                    "variant id `{vid}` does not belong to product `{}`",
-                    product.slug
-                )));
-            }
+            ensure_variant_belongs(vid, &product).await?;
         }
     }
 
-    let items_hash = compute_items_hash(category.id, &input.items);
-    let requested_slug = input
-        .short_slug
+    save_comparison(
+        category.id,
+        &input.items,
+        input.short_slug,
+        input.title,
+        input.is_featured,
+    )
+    .await
+}
+
+async fn load_comparable_category(raw_slug: &str) -> laravel::Result<Category> {
+    let category_slug = raw_slug.trim();
+    if category_slug.is_empty() {
+        return Err(laravel::Error::msg("category_slug is required"));
+    }
+
+    let category = Category::query()
+        .filter(Category::slug.eq(category_slug))
+        .first()
+        .await?
+        .ok_or_else(|| laravel::Error::msg(format!("unknown category `{category_slug}`")))?;
+
+    if !category.is_comparable {
+        return Err(laravel::Error::msg(format!(
+            "category `{category_slug}` is not a comparable leaf category"
+        )));
+    }
+
+    Ok(category)
+}
+
+fn validate_item_count(len: usize) -> laravel::Result<()> {
+    if !(MIN_COMPARISON_ITEMS..=MAX_COMPARISON_ITEMS).contains(&len) {
+        return Err(laravel::Error::msg(format!(
+            "comparison must contain between {MIN_COMPARISON_ITEMS} and {MAX_COMPARISON_ITEMS} items"
+        )));
+    }
+    Ok(())
+}
+
+async fn ensure_variant_belongs(variant_id: u64, product: &Product) -> laravel::Result<()> {
+    let exists = ProductVariant::query()
+        .filter(ProductVariant::id.eq(variant_id) & ProductVariant::product_id.eq(product.id))
+        .exists()
+        .await?;
+    if !exists {
+        return Err(laravel::Error::msg(format!(
+            "variant id `{variant_id}` does not belong to product `{}`",
+            product.slug
+        )));
+    }
+    Ok(())
+}
+
+async fn save_comparison(
+    category_id: u64,
+    items: &[ComparisonItem],
+    short_slug: Option<String>,
+    title: Option<LocalizedText>,
+    is_featured: bool,
+) -> laravel::Result<Comparison> {
+    let items_hash = compute_items_hash(category_id, items);
+    let requested_slug = short_slug
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let serialized_items = serde_json::to_value(&input.items)
+    let serialized_items = serde_json::to_value(items)
         .map_err(|err| laravel::Error::msg(format!("failed to serialize comparison items: {err}")))?;
 
     db::transaction(async |_| {
@@ -197,29 +233,35 @@ pub async fn upsert_featured(input: UpsertFeaturedComparisonInput) -> laravel::R
             .first()
             .await?;
 
-        let existing = match existing_by_hash {
-            Some(row) => Some(row),
-            None => match &requested_slug {
-                Some(slug) => {
-                    Comparison::query()
-                        .filter(Comparison::short_slug.eq(slug))
-                        .first()
-                        .await?
-                }
-                None => None,
-            },
+        let existing_by_slug = match &requested_slug {
+            Some(slug) => {
+                Comparison::query()
+                    .filter(Comparison::short_slug.eq(slug))
+                    .first()
+                    .await?
+            }
+            None => None,
         };
 
-        if let Some(mut row) = existing {
+        if let (Some(hash_row), Some(slug_row)) = (&existing_by_hash, &existing_by_slug)
+            && hash_row.id != slug_row.id
+        {
+            let slug = requested_slug.as_deref().unwrap_or("");
+            return Err(laravel::Error::msg(format!(
+                "short_slug `{slug}` is already assigned to another comparison"
+            )));
+        }
+
+        if let Some(mut row) = existing_by_hash.or(existing_by_slug) {
             let next_slug = requested_slug.clone().unwrap_or_else(|| row.short_slug.clone());
-            let next_title = input.title.clone().or_else(|| row.title.clone());
+            let next_title = title.clone().or_else(|| row.title.clone());
             update!(row {
-                category_id: category.id,
+                category_id,
                 short_slug: next_slug,
                 items_hash: &items_hash,
                 items: serialized_items,
                 title: next_title,
-                is_featured: input.is_featured,
+                is_featured,
             })
             .await?;
             return Ok(row);
@@ -227,12 +269,12 @@ pub async fn upsert_featured(input: UpsertFeaturedComparisonInput) -> laravel::R
 
         let short_slug = requested_slug.unwrap_or_else(|| format!("cmp-{}", &items_hash[..10]));
         create!(Comparison {
-            category_id: category.id,
+            category_id,
             short_slug,
             items_hash,
             items: serialized_items,
-            title: input.title,
-            is_featured: input.is_featured,
+            title,
+            is_featured,
         })
         .await
     })

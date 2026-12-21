@@ -134,6 +134,13 @@ pub async fn upsert_review(product_id: u64, input: ReviewInput) -> laravel::Resu
     .await
 }
 
+pub async fn delete_review(review_id: u64) -> laravel::Result<()> {
+    let review = ProductReview::find(review_id)
+        .await?
+        .ok_or_else(|| laravel::Error::msg(format!("unknown review id `{review_id}`")))?;
+    review.delete().await
+}
+
 fn parse_youtube_id(host: &str, url: &Url) -> Option<String> {
     let segments: Vec<&str> = url
         .path_segments()

@@ -1,35 +1,27 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use base64::Engine;
-use laravel::db::{self, col, values};
-use laravel::model::{create, update};
-use laravel::time::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::actions::blog::{
     UpsertBlogCategoryInput, UpsertBlogPostInput, UpsertBlogTagInput, upsert_category, upsert_post, upsert_tag,
 };
-use crate::actions::comparisons::{ComparisonItemInput, UpsertFeaturedComparisonInput, resolve_items, upsert_featured};
-use crate::actions::exchange_rates::sync_from_provider;
+use crate::actions::comparisons::{ComparisonItemInput, resolve_and_upsert_featured};
+use crate::actions::exchange_rates::sync_with_run;
 use crate::actions::ingestion::run_connector;
 use crate::actions::media::{
-    HttpClient, MAX_IMAGE_BYTES, delete_image, fetch_and_compress_image, store_compressed_product_image,
-    store_product_image_bytes,
+    ALLOWED_IMAGE_MIMES, HttpClient, MAX_IMAGE_BYTES, delete_image, fetch_and_compress_image, reorder_images,
+    set_primary_image, store_compressed_product_image, store_product_image_bytes,
 };
 use crate::actions::products::{UpsertProductInput, upsert_product};
-use crate::actions::reviews::{ReviewInput, upsert_review};
+use crate::actions::reviews::{ReviewInput, delete_review, upsert_review};
 use crate::actions::scoring::recompute_category_scores;
 use crate::actions::variants::{VariantInput, upsert_variant};
 use crate::config::picapare::Picapare;
 use crate::jobs::{RunSourceConnectorJob, SyncExchangeRatesJob};
-use crate::models::{
-    Category, LocalizedText, Product, ProductImage, ProductReview, ProductVariant, SpecDefinition, SpecGroup, SyncRun,
-    SyncStatus, User,
-};
+use crate::models::{Category, LocalizedText, Product, ProductVariant, SpecDefinition, SpecGroup, SyncRun, User};
 use crate::services::ingestion::build_connector;
-
-const ALLOWED_UPLOAD_MIMES: &[&str] = &["image/jpeg", "image/png", "image/webp", "image/avif"];
 
 pub enum ToolDispatchResult {
     Ok(Value),
@@ -42,10 +34,10 @@ fn localized_text_schema(description: &str) -> Value {
         "type": "object",
         "description": description,
         "properties": {
-            "id": { "type": "string" },
-            "en": { "type": "string" },
-            "ja": { "type": "string" },
-            "ar": { "type": "string" }
+            "id": { "type": "string", "description": "Indonesian text." },
+            "en": { "type": "string", "description": "English text." },
+            "ja": { "type": "string", "description": "Japanese text." },
+            "ar": { "type": "string", "description": "Arabic text (RTL)." }
         },
         "additionalProperties": false
     })
@@ -81,36 +73,39 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["category_slug", "brand_slug", "canonical_key", "model_code", "name"],
                 "properties": {
-                    "category_slug": { "type": "string" },
-                    "brand_slug": { "type": "string" },
-                    "brand_name": { "type": "string" },
-                    "slug": { "type": "string" },
+                    "category_slug": { "type": "string", "description": "Leaf category slug, e.g. \"smartphones\" or \"gpus\"." },
+                    "brand_slug": { "type": "string", "description": "Normalized brand slug (auto-upserted if missing), e.g. \"nvidia\"." },
+                    "brand_name": { "type": "string", "description": "Human-readable brand name used when creating a new brand." },
+                    "slug": { "type": "string", "description": "Optional explicit URL slug; defaults to slugified product name." },
                     "canonical_key": { "type": "string", "description": "Canonical dedup key: \"{brand_slug}:{normalized_model_code}\"." },
-                    "gtin": { "type": "string" },
-                    "model_code": { "type": "string" },
-                    "name": { "type": "string" },
+                    "gtin": { "type": "string", "description": "Optional global trade item number (EAN/UPC/GTIN) for deduplication." },
+                    "model_code": { "type": "string", "description": "Manufacturer model identifier, e.g. \"RTX-5090\"." },
+                    "name": { "type": "string", "description": "Display product name." },
                     "summary": localized_text_schema("Localized short summary."),
                     "release_date": { "type": "string", "description": "ISO date YYYY-MM-DD." },
-                    "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+                    "status": { "type": "string", "enum": ["draft", "published", "archived"], "description": "Publication status (publishing requires >= 1 image)." },
                     "base_specs": { "type": "object", "description": "Map of spec_key -> typed value matching get_category_spec_schema." },
                     "spec_provenance": { "type": "object", "description": "Map of spec_key -> \"official\" | \"lab_tested\" | \"benchmark\" | \"estimated\"." },
                     "benchmarks": {
                         "type": "array",
+                        "description": "Optional benchmark entries to upsert for the product or a specific variant.",
                         "items": {
                             "type": "object",
                             "required": ["suite", "metric", "score", "source"],
                             "properties": {
-                                "variant_slug": { "type": "string" },
-                                "suite": { "type": "string" },
-                                "metric": { "type": "string" },
-                                "score": { "type": "number" },
-                                "unit": { "type": "string" },
-                                "source": { "type": "string" },
-                                "tested_at": { "type": "string" }
-                            }
+                                "variant_slug": { "type": "string", "description": "Optional variant slug if benchmark is variant-specific." },
+                                "suite": { "type": "string", "description": "Benchmark suite name, e.g. \"geekbench6\" or \"3dmark\"." },
+                                "metric": { "type": "string", "description": "Metric identifier within the suite, e.g. \"single_core\"." },
+                                "score": { "type": "number", "description": "Finite numeric benchmark score." },
+                                "unit": { "type": "string", "description": "Optional measurement unit, e.g. \"pts\" or \"fps\"." },
+                                "source": { "type": "string", "description": "Benchmark source label, e.g. \"official\" or \"lab\"." },
+                                "tested_at": { "type": "string", "description": "Optional RFC 3339 timestamp of the benchmark run." }
+                            },
+                            "additionalProperties": false
                         }
                     }
-                }
+                },
+                "additionalProperties": false
             }
         }),
         json!({
@@ -120,29 +115,32 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["slug", "label"],
                 "properties": {
-                    "product_id": { "type": "integer" },
-                    "product_slug": { "type": "string" },
-                    "slug": { "type": "string" },
-                    "label": { "type": "string" },
-                    "sku": { "type": "string" },
-                    "gtin": { "type": "string" },
-                    "is_default": { "type": "boolean" },
-                    "base_price_usd_cents": { "type": "integer", "minimum": 0 },
-                    "spec_overrides": { "type": "object" },
-                    "sort_order": { "type": "integer" },
+                    "product_id": { "type": "integer", "description": "Target product ID (provide product_id or product_slug)." },
+                    "product_slug": { "type": "string", "description": "Target product slug (provide product_id or product_slug)." },
+                    "slug": { "type": "string", "description": "Variant slug unique within the product, e.g. \"12gb-256gb\"." },
+                    "label": { "type": "string", "description": "Human-readable variant label." },
+                    "sku": { "type": "string", "description": "Optional manufacturer or retail SKU." },
+                    "gtin": { "type": "string", "description": "Optional variant-level GTIN." },
+                    "is_default": { "type": "boolean", "description": "Whether this variant is the product default." },
+                    "base_price_usd_cents": { "type": "integer", "minimum": 0, "description": "Canonical base price in USD cents." },
+                    "spec_overrides": { "type": "object", "description": "Spec key overrides merged onto product base_specs." },
+                    "sort_order": { "type": "integer", "description": "Display order ascending." },
                     "regional_prices": {
                         "type": "array",
+                        "description": "Optional regional price overrides by currency.",
                         "items": {
                             "type": "object",
                             "required": ["currency", "amount_minor"],
                             "properties": {
-                                "currency": { "type": "string", "enum": ["IDR", "EUR", "USD", "JPY", "SAR", "AED"] },
-                                "amount_minor": { "type": "integer", "minimum": 0 },
-                                "source": { "type": "string" }
-                            }
+                                "currency": { "type": "string", "enum": ["IDR", "EUR", "USD", "JPY", "SAR", "AED"], "description": "Supported currency code." },
+                                "amount_minor": { "type": "integer", "minimum": 0, "description": "Price in minor units (whole IDR/JPY; cents/halala/fils otherwise)." },
+                                "source": { "type": "string", "description": "Price source label, e.g. \"mcp\" or \"manual\"." }
+                            },
+                            "additionalProperties": false
                         }
                     }
-                }
+                },
+                "additionalProperties": false
             }
         }),
         json!({
@@ -152,19 +150,20 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["action"],
                 "properties": {
-                    "action": { "type": "string", "enum": ["add", "reorder", "set_primary", "delete"] },
-                    "product_id": { "type": "integer" },
-                    "product_slug": { "type": "string" },
-                    "variant_slug": { "type": "string" },
-                    "image_id": { "type": "integer" },
-                    "image_ids": { "type": "array", "items": { "type": "integer" } },
+                    "action": { "type": "string", "enum": ["add", "reorder", "set_primary", "delete"], "description": "Image operation to perform." },
+                    "product_id": { "type": "integer", "description": "Target product ID (required for add/reorder if product_slug omitted)." },
+                    "product_slug": { "type": "string", "description": "Target product slug (required for add/reorder if product_id omitted)." },
+                    "variant_slug": { "type": "string", "description": "Optional variant slug to attach the added image to." },
+                    "image_id": { "type": "integer", "description": "Image ID (required for set_primary and delete)." },
+                    "image_ids": { "type": "array", "items": { "type": "integer" }, "description": "Ordered list of product image IDs (required for reorder)." },
                     "source_url": { "type": "string", "description": "Public https:// image URL to mirror and compress." },
                     "data_base64": { "type": "string", "description": "Base64-encoded image bytes (max 5MB)." },
-                    "mime_type": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp", "image/avif"] },
+                    "mime_type": { "type": "string", "enum": ALLOWED_IMAGE_MIMES, "description": "MIME type matching data_base64 payload." },
                     "alt_text": localized_text_schema("Localized image alt text."),
-                    "is_primary": { "type": "boolean" },
-                    "sort_order": { "type": "integer" }
-                }
+                    "is_primary": { "type": "boolean", "description": "Set added image as primary in its product/variant scope." },
+                    "sort_order": { "type": "integer", "description": "Display order ascending for the added image." }
+                },
+                "additionalProperties": false
             }
         }),
         json!({
@@ -174,18 +173,19 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["action"],
                 "properties": {
-                    "action": { "type": "string", "enum": ["upsert", "delete"] },
-                    "review_id": { "type": "integer" },
-                    "product_id": { "type": "integer" },
-                    "product_slug": { "type": "string" },
-                    "url": { "type": "string" },
-                    "title": { "type": "string" },
-                    "creator_name": { "type": "string" },
-                    "thumbnail_url": { "type": "string" },
-                    "locale": { "type": "string" },
+                    "action": { "type": "string", "enum": ["upsert", "delete"], "description": "Review operation to perform." },
+                    "review_id": { "type": "integer", "description": "Review ID to delete (required for delete)." },
+                    "product_id": { "type": "integer", "description": "Target product ID (required for upsert if product_slug omitted)." },
+                    "product_slug": { "type": "string", "description": "Target product slug (required for upsert if product_id omitted)." },
+                    "url": { "type": "string", "description": "External review URL (required for upsert)." },
+                    "title": { "type": "string", "description": "Review title (required for upsert)." },
+                    "creator_name": { "type": "string", "description": "Optional reviewer or channel name." },
+                    "thumbnail_url": { "type": "string", "description": "Optional thumbnail URL override." },
+                    "locale": { "type": "string", "description": "Optional review language code (id, en, ja, ar)." },
                     "verdict_summary": localized_text_schema("Localized verdict summary."),
-                    "sort_order": { "type": "integer" }
-                }
+                    "sort_order": { "type": "integer", "description": "Display order ascending." }
+                },
+                "additionalProperties": false
             }
         }),
         json!({
@@ -195,20 +195,21 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["slug", "blog_category_slug", "title", "body_markdown"],
                 "properties": {
-                    "slug": { "type": "string" },
-                    "blog_category_slug": { "type": "string" },
+                    "slug": { "type": "string", "description": "Unique URL slug for the blog post." },
+                    "blog_category_slug": { "type": "string", "description": "Existing blog_categories slug." },
                     "title": localized_text_schema("Localized post title."),
                     "excerpt": localized_text_schema("Localized post excerpt."),
                     "body_markdown": localized_text_schema("Localized Markdown body."),
-                    "cover_image_url": { "type": ["string", "null"] },
-                    "status": { "type": "string", "enum": ["draft", "published", "archived"] },
-                    "published_at": { "type": ["string", "null"] },
-                    "reading_time_min": { "type": "integer", "minimum": 1 },
-                    "related_category_slug": { "type": ["string", "null"] },
-                    "related_product_ids": { "type": "array", "items": { "type": "integer" } },
-                    "related_comparison_slug": { "type": ["string", "null"] },
-                    "tag_slugs": { "type": "array", "items": { "type": "string" } }
-                }
+                    "cover_image_url": { "type": ["string", "null"], "description": "Optional cover image path/URL, or null." },
+                    "status": { "type": "string", "enum": ["draft", "published", "archived"], "description": "Post publication status." },
+                    "published_at": { "type": ["string", "null"], "description": "Optional RFC 3339 publication timestamp." },
+                    "reading_time_min": { "type": "integer", "minimum": 1, "description": "Optional reading time override in minutes." },
+                    "related_category_slug": { "type": ["string", "null"], "description": "Optional linked catalog category slug." },
+                    "related_product_ids": { "type": "array", "items": { "type": "integer" }, "description": "Linked product IDs rendered as cards below the article." },
+                    "related_comparison_slug": { "type": ["string", "null"], "description": "Optional linked comparison short_slug." },
+                    "tag_slugs": { "type": "array", "items": { "type": "string" }, "description": "Existing blog_tags slugs (non-empty replaces post tags)." }
+                },
+                "additionalProperties": false
             }
         }),
         json!({
@@ -218,12 +219,13 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["taxonomy", "slug", "name"],
                 "properties": {
-                    "taxonomy": { "type": "string", "enum": ["category", "tag"] },
-                    "slug": { "type": "string" },
+                    "taxonomy": { "type": "string", "enum": ["category", "tag"], "description": "Target blog taxonomy table." },
+                    "slug": { "type": "string", "description": "Unique slug for the category or tag." },
                     "name": localized_text_schema("Localized taxonomy name."),
                     "description": localized_text_schema("Localized category description (category only)."),
-                    "sort_order": { "type": "integer" }
-                }
+                    "sort_order": { "type": "integer", "description": "Display order ascending (category only)." }
+                },
+                "additionalProperties": false
             }
         }),
         json!({
@@ -233,25 +235,28 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["category_slug", "items"],
                 "properties": {
-                    "category_slug": { "type": "string" },
-                    "short_slug": { "type": "string" },
+                    "category_slug": { "type": "string", "description": "Comparable leaf category slug shared by all items." },
+                    "short_slug": { "type": "string", "description": "Optional explicit short slug; errors if owned by another comparison." },
                     "title": localized_text_schema("Localized comparison title."),
-                    "is_featured": { "type": "boolean" },
+                    "is_featured": { "type": "boolean", "description": "Whether the comparison is featured on landing/category pages." },
                     "items": {
                         "type": "array",
                         "minItems": 2,
                         "maxItems": 10,
+                        "description": "2 to 10 distinct products from category_slug with optional variants.",
                         "items": {
                             "type": "object",
                             "properties": {
-                                "product_id": { "type": "integer" },
-                                "product_slug": { "type": "string" },
-                                "variant_id": { "type": "integer" },
-                                "variant_slug": { "type": "string" }
-                            }
+                                "product_id": { "type": "integer", "description": "Product ID (provide product_id or product_slug)." },
+                                "product_slug": { "type": "string", "description": "Product slug (provide product_id or product_slug)." },
+                                "variant_id": { "type": "integer", "description": "Optional variant ID belonging to the product." },
+                                "variant_slug": { "type": "string", "description": "Optional variant slug belonging to the product." }
+                            },
+                            "additionalProperties": false
                         }
                     }
-                }
+                },
+                "additionalProperties": false
             }
         }),
         json!({
@@ -261,8 +266,8 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["connector"],
                 "properties": {
-                    "connector": { "type": "string", "enum": ["exchange_rates", "eprel", "structured_feed"] },
-                    "mode": { "type": "string", "enum": ["sync", "queue"] }
+                    "connector": { "type": "string", "enum": ["exchange_rates", "eprel", "structured_feed"], "description": "Connector to execute." },
+                    "mode": { "type": "string", "enum": ["sync", "queue"], "description": "Execution mode; defaults to \"sync\"." }
                 },
                 "additionalProperties": false
             }
@@ -273,8 +278,8 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "connector": { "type": "string", "enum": ["exchange_rates", "eprel", "structured_feed"] },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+                    "connector": { "type": "string", "enum": ["exchange_rates", "eprel", "structured_feed"], "description": "Optional connector filter." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum rows to return (default 20)." }
                 },
                 "additionalProperties": false
             }
@@ -529,7 +534,7 @@ async fn handle_manage_product_images(args: Value) -> laravel::Result<Value> {
                         .as_deref()
                         .map(|m| m.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
                         .ok_or_else(|| laravel::Error::msg("mime_type is required when using data_base64"))?;
-                    if !ALLOWED_UPLOAD_MIMES.contains(&mime.as_str()) {
+                    if !ALLOWED_IMAGE_MIMES.contains(&mime.as_str()) {
                         return Err(laravel::Error::msg(format!("unsupported image mime_type `{mime}`")));
                     }
                     let max_b64_len = (MAX_IMAGE_BYTES / 3 + 2) * 4;
@@ -572,75 +577,14 @@ async fn handle_manage_product_images(args: Value) -> laravel::Result<Value> {
         }
         "reorder" => {
             let product = resolve_product(input.product_id, input.product_slug.as_deref()).await?;
-            if input.image_ids.is_empty() {
-                return Err(laravel::Error::msg("reorder action requires non-empty image_ids"));
-            }
-
-            let mut seen = BTreeSet::new();
-            for &id in &input.image_ids {
-                if !seen.insert(id) {
-                    return Err(laravel::Error::msg(format!("duplicate image_id `{id}` in reorder")));
-                }
-            }
-
-            let existing = ProductImage::query()
-                .filter(ProductImage::product_id.eq(product.id))
-                .get()
-                .await?;
-            let valid_ids: BTreeSet<u64> = existing.iter().map(|img| img.id).collect();
-            for &id in &input.image_ids {
-                if !valid_ids.contains(&id) {
-                    return Err(laravel::Error::msg(format!(
-                        "image `{id}` does not belong to product `{}`",
-                        product.slug
-                    )));
-                }
-            }
-
-            db::transaction(async |_| {
-                for (index, &image_id) in input.image_ids.iter().enumerate() {
-                    db::table("product_images")
-                        .filter(col("id").eq(image_id) & col("product_id").eq(product.id))
-                        .update(values! { sort_order: index as i32 })
-                        .await?;
-                }
-                Ok(())
-            })
-            .await?;
-
-            let reordered = ProductImage::query()
-                .filter(ProductImage::product_id.eq(product.id))
-                .order_by(ProductImage::sort_order)
-                .order_by(ProductImage::id)
-                .get()
-                .await?;
-
+            let reordered = reorder_images(&product, &input.image_ids).await?;
             Ok(json!({ "images": reordered }))
         }
         "set_primary" => {
             let image_id = input
                 .image_id
                 .ok_or_else(|| laravel::Error::msg("set_primary action requires image_id"))?;
-            let updated = db::transaction(async |_| {
-                let mut image = ProductImage::find(image_id)
-                    .await?
-                    .ok_or_else(|| laravel::Error::msg(format!("unknown image id `{image_id}`")))?;
-
-                let mut scope = db::table("product_images").filter(col("product_id").eq(image.product_id));
-                scope = match image.variant_id {
-                    Some(vid) => scope.filter(col("variant_id").eq(vid)),
-                    None => scope.filter(col("variant_id").is_null()),
-                };
-                scope
-                    .filter(col("is_primary").eq(true))
-                    .update(values! { is_primary: false })
-                    .await?;
-
-                update!(image { is_primary: true }).await?;
-                Ok(image)
-            })
-            .await?;
-
+            let updated = set_primary_image(image_id).await?;
             Ok(json!({ "image": updated }))
         }
         "delete" => {
@@ -711,10 +655,7 @@ async fn handle_manage_product_reviews(args: Value) -> laravel::Result<Value> {
             let review_id = input
                 .review_id
                 .ok_or_else(|| laravel::Error::msg("delete review requires review_id"))?;
-            let review = ProductReview::find(review_id)
-                .await?
-                .ok_or_else(|| laravel::Error::msg(format!("unknown review id `{review_id}`")))?;
-            review.delete().await?;
+            delete_review(review_id).await?;
             Ok(json!({ "deleted_review_id": review_id }))
         }
         other => Err(laravel::Error::msg(format!("unsupported review action `{other}`"))),
@@ -783,20 +724,13 @@ struct UpsertFeaturedArgs {
 
 async fn handle_upsert_featured_comparison(args: Value) -> laravel::Result<Value> {
     let input: UpsertFeaturedArgs = parse_args(args)?;
-    let category = Category::query()
-        .filter(Category::slug.eq(input.category_slug.trim()))
-        .first()
-        .await?
-        .ok_or_else(|| laravel::Error::msg(format!("unknown category `{}`", input.category_slug.trim())))?;
-
-    let items = resolve_items(category.id, &input.items).await?;
-    let comparison = upsert_featured(UpsertFeaturedComparisonInput {
-        category_slug: category.slug,
-        short_slug: input.short_slug,
-        title: input.title,
-        items,
-        is_featured: input.is_featured,
-    })
+    let comparison = resolve_and_upsert_featured(
+        &input.category_slug,
+        input.short_slug,
+        input.title,
+        &input.items,
+        input.is_featured,
+    )
     .await?;
 
     Ok(json!({ "comparison": comparison }))
@@ -845,61 +779,24 @@ async fn handle_trigger_sync(args: Value) -> laravel::Result<Value> {
             let app_config = laravel::config();
             let config = app_config.section::<Picapare>();
 
-            if connector == "exchange_rates" {
-                let mut run = create!(SyncRun {
-                    connector: "exchange_rates",
-                    status: SyncStatus::Running,
-                    started_at: Timestamp::from(laravel::now().timestamp()),
-                })
-                .await?;
-
-                match sync_from_provider(&client, config).await {
-                    Ok(count) => {
-                        update!(run {
-                            status: SyncStatus::Succeeded,
-                            finished_at: Some(laravel::now().timestamp()),
-                            items_processed: count as i32,
-                            items_updated: count as i32,
-                        })
-                        .await?;
-                    }
-                    Err(err) => {
-                        let msg = err.to_string();
-                        update!(run {
-                            status: SyncStatus::Failed,
-                            finished_at: Some(laravel::now().timestamp()),
-                            error_summary: Some(msg),
-                        })
-                        .await?;
-                    }
-                }
-
-                Ok(json!({
-                    "sync_run_id": run.id,
-                    "connector": run.connector,
-                    "mode": "sync",
-                    "status": run.status,
-                    "items_processed": run.items_processed,
-                    "items_created": run.items_created,
-                    "items_updated": run.items_updated,
-                    "items_skipped": run.items_skipped,
-                    "error_summary": run.error_summary,
-                }))
+            let run = if connector == "exchange_rates" {
+                sync_with_run(&client, config).await?
             } else {
                 let source = build_connector(connector)?;
-                let run = run_connector(source.as_ref(), &client, &config.media_disk).await?;
-                Ok(json!({
-                    "sync_run_id": run.id,
-                    "connector": run.connector,
-                    "mode": "sync",
-                    "status": run.status,
-                    "items_processed": run.items_processed,
-                    "items_created": run.items_created,
-                    "items_updated": run.items_updated,
-                    "items_skipped": run.items_skipped,
-                    "error_summary": run.error_summary,
-                }))
-            }
+                run_connector(source.as_ref(), &client, &config.media_disk).await?
+            };
+
+            Ok(json!({
+                "sync_run_id": run.id,
+                "connector": run.connector,
+                "mode": "sync",
+                "status": run.status,
+                "items_processed": run.items_processed,
+                "items_created": run.items_created,
+                "items_updated": run.items_updated,
+                "items_skipped": run.items_skipped,
+                "error_summary": run.error_summary,
+            }))
         }
         other => Err(laravel::Error::msg(format!(
             "unsupported sync mode `{other}`, expected `sync` or `queue`"
