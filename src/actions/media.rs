@@ -1,0 +1,499 @@
+use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
+
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
+use image::{DynamicImage, ExtendedColorType, ImageEncoder};
+use ipnet::{Ipv4Net, Ipv6Net};
+use laravel::db::{self, col, values};
+pub use laravel::http::client::{Client as HttpClient, reqwest};
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::storage;
+use laravel::stream::TryStreamExt;
+use sha2::{Digest, Sha256};
+use url::{Host, Url};
+
+use crate::models::{LocalizedText, Product, ProductImage, ProductStatus, ProductVariant};
+
+pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+pub const MAX_IMAGE_WIDTH: u32 = 1600;
+pub const WEBP_QUALITY: f32 = 82.0;
+const JPEG_FALLBACK_QUALITY: u8 = 82;
+const MAX_REDIRECTS: usize = 5;
+const ALLOWED_IMAGE_MIMES: &[&str] = &["image/jpeg", "image/png", "image/webp", "image/avif"];
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompressedImage {
+    pub bytes: Vec<u8>,
+    pub ext: &'static str,
+    pub mime_type: &'static str,
+    pub content_hash: String,
+}
+
+pub fn compress_image(raw: &[u8]) -> laravel::Result<CompressedImage> {
+    if raw.is_empty() {
+        return Err(laravel::Error::msg("image payload is empty"));
+    }
+
+    let decoded =
+        image::load_from_memory(raw).map_err(|err| laravel::Error::msg(format!("invalid image payload: {err}")))?;
+
+    let resized = downscale_if_oversized(decoded);
+
+    let (bytes, ext, mime_type) = encode_webp_or_jpeg(&resized)?;
+    let content_hash = hex::encode(Sha256::digest(&bytes));
+
+    Ok(CompressedImage {
+        bytes,
+        ext,
+        mime_type,
+        content_hash,
+    })
+}
+
+pub async fn assert_safe_public_url(raw_url: &str) -> laravel::Result<Url> {
+    validate_url_with_resolver(raw_url, |host, port| async move {
+        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+            .await
+            .map_err(|err| laravel::Error::msg(format!("failed to resolve host `{host}`: {err}")))?
+            .collect();
+        Ok(addrs.into_iter().map(|addr| addr.ip()).collect())
+    })
+    .await
+}
+
+pub async fn validate_url_with_resolver<F, Fut>(raw_url: &str, resolver: F) -> laravel::Result<Url>
+where
+    F: FnOnce(String, u16) -> Fut,
+    Fut: Future<Output = laravel::Result<Vec<IpAddr>>>,
+{
+    let parsed = Url::parse(raw_url.trim())
+        .map_err(|err| laravel::Error::msg(format!("invalid image URL `{raw_url}`: {err}")))?;
+
+    if parsed.scheme() != "https" {
+        return Err(laravel::Error::msg("only https:// image URLs are allowed"));
+    }
+
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(laravel::Error::msg("image URL must not contain embedded credentials"));
+    }
+
+    let host = parsed
+        .host()
+        .ok_or_else(|| laravel::Error::msg("image URL is missing a host"))?;
+
+    match host {
+        Host::Ipv4(ip) => reject_if_blocked_ip(IpAddr::V4(ip))?,
+        Host::Ipv6(ip) => reject_if_blocked_ip(IpAddr::V6(ip))?,
+        Host::Domain(domain) => {
+            let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+            if is_blocked_hostname(&normalized) {
+                return Err(laravel::Error::msg(format!("host `{normalized}` is not allowed")));
+            }
+            if let Ok(ip) = normalized.parse::<IpAddr>() {
+                reject_if_blocked_ip(ip)?;
+            } else {
+                let port = parsed.port_or_known_default().unwrap_or(443);
+                let ips = resolver(normalized.clone(), port).await?;
+                if ips.is_empty() {
+                    return Err(laravel::Error::msg(format!(
+                        "host `{normalized}` did not resolve to any IP address"
+                    )));
+                }
+                for ip in ips {
+                    reject_if_blocked_ip(ip)?;
+                }
+            }
+        }
+    }
+
+    Ok(parsed)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn store_product_image_bytes(
+    product: &Product,
+    variant_id: Option<u64>,
+    raw: &[u8],
+    source_url: Option<&str>,
+    alt_text: LocalizedText,
+    is_primary: bool,
+    sort_order: i32,
+    disk: &str,
+) -> laravel::Result<ProductImage> {
+    validate_path_segment(&product.slug, "product slug")?;
+
+    if let Some(vid) = variant_id {
+        let belongs = ProductVariant::query()
+            .filter(ProductVariant::id.eq(vid) & ProductVariant::product_id.eq(product.id))
+            .exists()
+            .await?;
+        if !belongs {
+            return Err(laravel::Error::msg(format!(
+                "variant `{vid}` does not belong to product `{}`",
+                product.id
+            )));
+        }
+    }
+
+    let compressed = compress_image(raw)?;
+
+    if let Some(existing) = find_product_image_by_hash(product.id, &compressed.content_hash).await? {
+        return Ok(existing);
+    }
+
+    let path = format!(
+        "products/{}/{}.{}",
+        product.slug, compressed.content_hash, compressed.ext
+    );
+    storage::disk(disk)?.put(&path, compressed.bytes.as_slice()).await?;
+
+    let insert_result = db::transaction(async |_| {
+        if let Some(existing) = find_product_image_by_hash(product.id, &compressed.content_hash).await? {
+            return Ok(existing);
+        }
+
+        if is_primary && variant_id.is_none() {
+            db::table("product_images")
+                .filter(col("product_id").eq(product.id) & col("variant_id").is_null() & col("is_primary").eq(true))
+                .update(values! { is_primary: false })
+                .await?;
+        }
+
+        let image = create!(ProductImage {
+            product_id: product.id,
+            variant_id,
+            storage_disk: disk,
+            path_or_url: &path,
+            source_url: source_url.map(str::to_owned),
+            content_hash: &compressed.content_hash,
+            alt_text: alt_text.clone(),
+            is_primary,
+            sort_order,
+        })
+        .await?;
+
+        Ok(image)
+    })
+    .await;
+
+    match insert_result {
+        Ok(image) => Ok(image),
+        Err(err) => {
+            // Re-check for concurrent content-hash insert before removing the content-addressed blob.
+            if let Ok(Some(existing)) = find_product_image_by_hash(product.id, &compressed.content_hash).await {
+                return Ok(existing);
+            }
+            let _ = storage::disk(disk)?.delete(&path).await;
+            Err(err)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn mirror_from_url(
+    product: &Product,
+    variant_id: Option<u64>,
+    source_url: &str,
+    alt_text: LocalizedText,
+    is_primary: bool,
+    sort_order: i32,
+    client: &HttpClient,
+    disk: &str,
+) -> laravel::Result<ProductImage> {
+    let raw = fetch_safe_image_bytes(source_url, client).await?;
+    store_product_image_bytes(
+        product,
+        variant_id,
+        &raw,
+        Some(source_url),
+        alt_text,
+        is_primary,
+        sort_order,
+        disk,
+    )
+    .await
+}
+
+pub async fn store_blog_cover_bytes(post_slug: &str, raw: &[u8], disk: &str) -> laravel::Result<String> {
+    validate_path_segment(post_slug, "blog post slug")?;
+    let compressed = compress_image(raw)?;
+    let path = format!("blog/{post_slug}/{}.{}", compressed.content_hash, compressed.ext);
+
+    let disk_handle = storage::disk(disk)?;
+    if !disk_handle.exists(&path).await? {
+        disk_handle.put(&path, compressed.bytes.as_slice()).await?;
+    }
+
+    Ok(path)
+}
+
+pub async fn mirror_blog_cover(
+    post_slug: &str,
+    source_url: &str,
+    client: &HttpClient,
+    disk: &str,
+) -> laravel::Result<String> {
+    let raw = fetch_safe_image_bytes(source_url, client).await?;
+    store_blog_cover_bytes(post_slug, &raw, disk).await
+}
+
+pub async fn delete_image(image_id: u64) -> laravel::Result<()> {
+    let deleted = db::transaction(async |_| {
+        let image = ProductImage::find_or_fail(image_id).await?;
+        let product = Product::find_or_fail(image.product_id).await?;
+
+        if product.status == ProductStatus::Published {
+            let count = ProductImage::query()
+                .filter(ProductImage::product_id.eq(product.id))
+                .count()
+                .await?;
+            if count <= 1 {
+                return Err(laravel::Error::msg(
+                    "cannot delete the last image of a published product",
+                ));
+            }
+        }
+
+        let disk_name = image.storage_disk.clone();
+        let path = image.path_or_url.clone();
+        image.delete().await?;
+
+        let still_referenced = ProductImage::query()
+            .filter(ProductImage::storage_disk.eq(&disk_name) & ProductImage::path_or_url.eq(&path))
+            .exists()
+            .await?;
+
+        Ok((disk_name, path, still_referenced))
+    })
+    .await?;
+
+    let (disk_name, path, still_referenced) = deleted;
+    if !still_referenced {
+        storage::disk(&disk_name)?.delete(&path).await?;
+    }
+
+    Ok(())
+}
+
+async fn fetch_safe_image_bytes(source_url: &str, client: &HttpClient) -> laravel::Result<Vec<u8>> {
+    let mut current_url = assert_safe_public_url(source_url).await?;
+
+    for attempt in 0..=MAX_REDIRECTS {
+        let response = client
+            .get(current_url.as_str())
+            .timeout(10.seconds())
+            .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
+            .stream()
+            .await?;
+
+        if response.redirect() {
+            if attempt == MAX_REDIRECTS {
+                return Err(laravel::Error::msg("too many redirects while fetching image"));
+            }
+            let location = response
+                .header("location")
+                .ok_or_else(|| laravel::Error::msg("redirect response is missing a Location header"))?;
+            let next_url = current_url
+                .join(location)
+                .map_err(|err| laravel::Error::msg(format!("invalid redirect URL `{location}`: {err}")))?;
+            current_url = assert_safe_public_url(next_url.as_str()).await?;
+            continue;
+        }
+
+        if !response.successful() {
+            return Err(laravel::Error::msg(format!(
+                "image fetch failed with HTTP status {}",
+                response.status()
+            )));
+        }
+
+        let content_type = response
+            .header("content-type")
+            .ok_or_else(|| laravel::Error::msg("image response is missing Content-Type header"))?;
+        let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if !ALLOWED_IMAGE_MIMES.contains(&mime.as_str()) {
+            return Err(laravel::Error::msg(format!("disallowed image Content-Type `{mime}`")));
+        }
+
+        if let Some(raw_len) = response.header("content-length")
+            && let Ok(len) = raw_len.trim().parse::<usize>()
+            && len > MAX_IMAGE_BYTES
+        {
+            return Err(laravel::Error::msg(format!(
+                "image exceeds maximum allowed size of {MAX_IMAGE_BYTES} bytes"
+            )));
+        }
+
+        let mut chunks = response.chunks();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = chunks.try_next().await? {
+            if bytes.len().saturating_add(chunk.len()) > MAX_IMAGE_BYTES {
+                return Err(laravel::Error::msg(format!(
+                    "image exceeds maximum allowed size of {MAX_IMAGE_BYTES} bytes"
+                )));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+
+        if bytes.is_empty() {
+            return Err(laravel::Error::msg("image response body is empty"));
+        }
+
+        return Ok(bytes);
+    }
+
+    Err(laravel::Error::msg("too many redirects while fetching image"))
+}
+
+async fn find_product_image_by_hash(product_id: u64, content_hash: &str) -> laravel::Result<Option<ProductImage>> {
+    ProductImage::query()
+        .filter(ProductImage::product_id.eq(product_id) & ProductImage::content_hash.eq(content_hash))
+        .first()
+        .await
+}
+
+fn downscale_if_oversized(image: DynamicImage) -> DynamicImage {
+    let width = image.width();
+    if width <= MAX_IMAGE_WIDTH {
+        return image;
+    }
+
+    let height = image.height();
+    let target_height =
+        ((u64::from(height) * u64::from(MAX_IMAGE_WIDTH) + u64::from(width) / 2) / u64::from(width)).max(1) as u32;
+
+    image.resize_exact(MAX_IMAGE_WIDTH, target_height, FilterType::Lanczos3)
+}
+
+fn encode_webp_or_jpeg(image: &DynamicImage) -> laravel::Result<(Vec<u8>, &'static str, &'static str)> {
+    let webp_result = if image.color().has_alpha() {
+        let rgba = image.to_rgba8();
+        webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height()).encode_simple(false, WEBP_QUALITY)
+    } else {
+        let rgb = image.to_rgb8();
+        webp::Encoder::from_rgb(rgb.as_raw(), rgb.width(), rgb.height()).encode_simple(false, WEBP_QUALITY)
+    };
+
+    if let Ok(encoded) = webp_result {
+        return Ok((encoded.to_vec(), "webp", "image/webp"));
+    }
+
+    let rgb = image.to_rgb8();
+    let mut jpeg_bytes = Vec::new();
+    JpegEncoder::new_with_quality(&mut jpeg_bytes, JPEG_FALLBACK_QUALITY)
+        .write_image(rgb.as_raw(), rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
+        .map_err(|err| laravel::Error::msg(format!("failed to encode fallback JPEG: {err}")))?;
+
+    Ok((jpeg_bytes, "jpg", "image/jpeg"))
+}
+
+fn validate_path_segment(segment: &str, label: &str) -> laravel::Result<()> {
+    let trimmed = segment.trim();
+    if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+    {
+        return Err(laravel::Error::msg(format!("invalid {label} `{segment}`")));
+    }
+
+    Ok(())
+}
+
+fn is_blocked_hostname(host: &str) -> bool {
+    host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+}
+
+fn reject_if_blocked_ip(ip: IpAddr) -> laravel::Result<()> {
+    if is_blocked_ip(ip) {
+        return Err(laravel::Error::msg(format!("IP address `{ip}` is not allowed")));
+    }
+
+    Ok(())
+}
+
+fn is_blocked_ip(ip: IpAddr) -> bool {
+    // Unmap IPv4-mapped IPv6 literals (e.g. ::ffff:127.0.0.1) so IPv4 rules always apply.
+    let ip = match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(v6),
+        },
+        v4 => v4,
+    };
+
+    let cgnat: Ipv4Net = "100.64.0.0/10".parse().expect("valid CGNAT CIDR");
+    let benchmark: Ipv4Net = "198.18.0.0/15".parse().expect("valid benchmark CIDR");
+    let v6_ula: Ipv6Net = "fc00::/7".parse().expect("valid ULA CIDR");
+    let v6_link_local: Ipv6Net = "fe80::/10".parse().expect("valid IPv6 link-local CIDR");
+
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || cgnat.contains(&v4)
+                || benchmark.contains(&v4)
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_multicast()
+                || v6.is_unspecified()
+                || v6_ula.contains(&v6)
+                || v6_link_local.contains(&v6)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn resolver_rejects_private_dns_results_and_allows_public_ips() {
+        let blocked = validate_url_with_resolver("https://rebind.test/img.png", |_, _| async {
+            Ok(vec!["127.0.0.1".parse().unwrap()])
+        })
+        .await;
+        assert!(blocked.is_err());
+
+        let mixed = validate_url_with_resolver("https://dual.test/img.png", |_, _| async {
+            Ok(vec!["93.184.216.34".parse().unwrap(), "10.0.0.1".parse().unwrap()])
+        })
+        .await;
+        assert!(mixed.is_err());
+
+        let metadata = validate_url_with_resolver("https://meta.test/img.png", |_, _| async {
+            Ok(vec!["169.254.169.254".parse().unwrap()])
+        })
+        .await;
+        assert!(metadata.is_err());
+
+        let cgnat = validate_url_with_resolver("https://cgnat.test/img.png", |_, _| async {
+            Ok(vec!["100.64.10.2".parse().unwrap()])
+        })
+        .await;
+        assert!(cgnat.is_err());
+
+        let empty = validate_url_with_resolver("https://empty.test/img.png", |_, _| async { Ok(vec![]) }).await;
+        assert!(empty.is_err());
+
+        let allowed = validate_url_with_resolver("https://public.test/img.png", |_, _| async {
+            Ok(vec!["93.184.216.34".parse().unwrap()])
+        })
+        .await;
+        assert!(allowed.is_ok());
+    }
+}
