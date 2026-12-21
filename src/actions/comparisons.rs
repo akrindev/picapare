@@ -139,6 +139,20 @@ pub async fn find_or_create_shared(
     title: Option<LocalizedText>,
     raw_items: &[ComparisonItemInput],
 ) -> laravel::Result<Comparison> {
+    if raw_items.len() > MAX_COMPARISON_ITEMS * 2 {
+        return Err(ComparisonInputError(format!(
+            "too many comparison items supplied (maximum {})",
+            MAX_COMPARISON_ITEMS * 2
+        ))
+        .into());
+    }
+    if raw_items.len() < MIN_COMPARISON_ITEMS {
+        return Err(ComparisonInputError(format!(
+            "comparison must contain between {MIN_COMPARISON_ITEMS} and {MAX_COMPARISON_ITEMS} items"
+        ))
+        .into());
+    }
+
     let category = load_comparable_category(category_slug)
         .await
         .map_err(|err| ComparisonInputError(err.to_string()))?;

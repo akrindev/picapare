@@ -108,9 +108,15 @@ pub async fn show(
             ));
         }
 
-        let variant = select_active_variant(&product.variants, slot.variant_slug.as_deref());
-        let variant_id = variant.map(|v| v.id);
-        ordered_items.push((product, variant_id));
+        let hash_variant_id = match slot.variant_slug.as_deref() {
+            Some(vslug) => product
+                .variants
+                .iter()
+                .find(|variant| variant.slug == vslug)
+                .map(|variant| variant.id),
+            None => None,
+        };
+        ordered_items.push((product, hash_variant_id));
     }
 
     render_comparison_page(&category, ordered_items, capped, None, None, locale, prefs.currency).await

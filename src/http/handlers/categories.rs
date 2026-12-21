@@ -198,7 +198,12 @@ pub async fn show(
             }
             _ => {
                 if let Some(inner) = key.strip_prefix("filter[").and_then(|s| s.strip_suffix(']')) {
-                    if let Some(spec_key) = inner.strip_suffix("_min") {
+                    if let Some(def) = def_by_key.get(inner) {
+                        if let Some(condition) = build_spec_filter_condition(def, value) {
+                            query = query.filter(condition);
+                            active_filters.insert(key.clone(), value.to_owned());
+                        }
+                    } else if let Some(spec_key) = inner.strip_suffix("_min") {
                         if let Some(def) = def_by_key.get(spec_key)
                             && matches!(def.data_type, SpecDataType::Number | SpecDataType::Integer)
                             && let Ok(min_val) = value.parse::<f64>()
@@ -210,22 +215,16 @@ pub async fn show(
                             ));
                             active_filters.insert(key.clone(), value.to_owned());
                         }
-                    } else if let Some(spec_key) = inner.strip_suffix("_max") {
-                        if let Some(def) = def_by_key.get(spec_key)
-                            && matches!(def.data_type, SpecDataType::Number | SpecDataType::Integer)
-                            && let Ok(max_val) = value.parse::<f64>()
-                            && max_val.is_finite()
-                        {
-                            let json_path = format!("$.{}", def.key);
-                            query = query.filter(db::raw!(
-                                "CAST(json_extract(base_specs, {json_path}) AS REAL) <= {max_val}"
-                            ));
-                            active_filters.insert(key.clone(), value.to_owned());
-                        }
-                    } else if let Some(def) = def_by_key.get(inner)
-                        && let Some(condition) = build_spec_filter_condition(def, value)
+                    } else if let Some(spec_key) = inner.strip_suffix("_max")
+                        && let Some(def) = def_by_key.get(spec_key)
+                        && matches!(def.data_type, SpecDataType::Number | SpecDataType::Integer)
+                        && let Ok(max_val) = value.parse::<f64>()
+                        && max_val.is_finite()
                     {
-                        query = query.filter(condition);
+                        let json_path = format!("$.{}", def.key);
+                        query = query.filter(db::raw!(
+                            "CAST(json_extract(base_specs, {json_path}) AS REAL) <= {max_val}"
+                        ));
                         active_filters.insert(key.clone(), value.to_owned());
                     }
                 }

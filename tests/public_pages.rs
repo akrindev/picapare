@@ -349,6 +349,8 @@ async fn home_and_standalone_category_pages_render_expected_inertia_props_and_fi
     injected_res.assert_ok();
     assert_eq!(Product::query().count().await?, 3);
 
+    app.get("/fr").await.assert_not_found();
+
     Ok(())
 }
 
@@ -455,7 +457,7 @@ async fn product_detail_switches_variant_specs_price_and_prioritizes_variant_ima
     default_page
         .equals("activeVariant.slug", "base")
         .equals("effectiveSpecs.ram_gb", 16)
-        .equals("activeVariant.price.amount_minor", 100_000)
+        .equals("activeVariant.price.amountMinor", 100_000)
         .satisfies("primaryImage.url", |url: String| url.ends_with("primary.webp"))
         .has_count("variants", 2)
         .has_count("reviews", 1)
@@ -473,9 +475,9 @@ async fn product_detail_switches_variant_specs_price_and_prioritizes_variant_ima
         .equals("activeVariant.slug", "32gb-oled")
         .equals("effectiveSpecs.ram_gb", 32)
         .equals("effectiveSpecs.panel_type", "oled")
-        .equals("activeVariant.price.amount_minor", 22_999_000)
+        .equals("activeVariant.price.amountMinor", 22_999_000)
         .equals("activeVariant.price.currency", "IDR")
-        .equals("activeVariant.price.is_regional_override", true)
+        .equals("activeVariant.price.isRegionalOverride", true)
         .satisfies("primaryImage.url", |url: String| url.ends_with("32gb-oled.webp"))
         .has_count("benchmarks", 1)
         .satisfies("specGroups.0.definitions", |defs: Vec<Value>| {
@@ -643,6 +645,7 @@ async fn share_endpoint_reuses_short_slug_for_identical_items_hash(app: Applicat
         .await;
     first
         .assert_ok()
+        .assert_header("x-ratelimit-limit", "60")
         .assert_json_path("short_slug", "alpha-vs-beta")
         .assert_json_path("url", "/ja/compare/s/alpha-vs-beta");
 
@@ -692,12 +695,22 @@ async fn share_endpoint_reuses_short_slug_for_identical_items_hash(app: Applicat
         .await;
     repeat.assert_ok().assert_json_path("short_slug", short_slug.as_str());
 
+    let direct_compare = app.get("/en/compare/laptops?items=alpha,gamma").await;
+    direct_compare.assert_ok();
+    let direct_hash = direct_compare
+        .assert_inertia()
+        .prop("itemsHash")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+
     let shared_page_res = app.get(&format!("/en/compare/s/{short_slug}")).await;
     shared_page_res.assert_ok();
     let shared_page = shared_page_res.assert_inertia();
     assert_eq!(shared_page.page().component, "Compare/Show");
     shared_page
         .equals("shortSlug", short_slug.as_str())
+        .equals("itemsHash", direct_hash.as_str())
         .has_count("items", 2);
 
     let reloaded = Comparison::query()
@@ -705,6 +718,43 @@ async fn share_endpoint_reuses_short_slug_for_identical_items_hash(app: Applicat
         .first_or_fail()
         .await?;
     assert_eq!(reloaded.views_count, 1);
+
+    let mut extra_items = vec![
+        json!({ "product_slug": "alpha" }),
+        json!({ "product_slug": "beta" }),
+        json!({ "product_slug": "gamma" }),
+    ];
+    for i in 1..=8 {
+        let slug = format!("share-extra-{i}");
+        create_published_product_with_variant(
+            &laptops,
+            &brand,
+            &slug,
+            &format!("Share Extra {i}"),
+            &format!("SE{i}"),
+            json!({ "ram_gb": 16 }),
+            100_000,
+            vec![],
+        )
+        .await?;
+        extra_items.push(json!({ "product_slug": slug }));
+    }
+    app.post("/compare/share")
+        .json(json!({
+            "category_slug": "laptops",
+            "items": extra_items,
+        }))
+        .await
+        .assert_status(422);
+
+    let too_many_raw: Vec<Value> = (0..21).map(|_| json!({ "product_slug": "alpha" })).collect();
+    app.post("/compare/share")
+        .json(json!({
+            "category_slug": "laptops",
+            "items": too_many_raw,
+        }))
+        .await
+        .assert_status(422);
 
     Ok(())
 }
@@ -836,7 +886,7 @@ async fn search_api_and_blog_category_tag_pages_work(app: Application) -> larave
     assert_eq!(blog_show_page.page().component, "Blog/Show");
     blog_show_page
         .equals("post.slug", "thinkpro-review")
-        .has("post.body_markdown")
+        .has("post.bodyMarkdown")
         .has_count("relatedProducts", 1)
         .equals("relatedProducts.0.slug", "think-pro")
         .equals("relatedCategory.slug", "laptops");

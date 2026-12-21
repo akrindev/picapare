@@ -60,6 +60,7 @@ pub struct BrandDto {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResolvedPriceDto {
     pub amount_minor: i64,
     pub currency: Currency,

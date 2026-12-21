@@ -1,3 +1,4 @@
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{blog_posts, categories, comparisons, home, preferences, products, shared_comparisons};
@@ -5,7 +6,9 @@ use crate::http::handlers::{blog_posts, categories, comparisons, home, preferenc
 pub fn routes(route: &mut Router) {
     route.get("/", home::redirect_locale);
     route.post("/preferences", preferences::store);
-    route.post("/compare/share", shared_comparisons::store);
+    route
+        .post("/compare/share", shared_comparisons::store)
+        .middleware(Throttle::per_minute(60).bucket("compare_share"));
 
     route.get("/{locale}", home::show);
     route.get("/{locale}/c/{category}", categories::show);
