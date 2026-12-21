@@ -1,5 +1,8 @@
+mod admin_create;
 mod inspire;
+mod mcp_serve;
 mod sync_run;
+mod token_create;
 
 use laravel::schedule::{self, Schedule};
 
