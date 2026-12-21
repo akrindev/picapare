@@ -38,14 +38,22 @@ pub struct VariantInput {
 }
 
 pub fn effective_specs(base_specs: &Value, overrides: &Value) -> Value {
-    let mut merged = match base_specs {
+    deep_merge(base_specs, overrides)
+}
+
+fn deep_merge(base: &Value, overrides: &Value) -> Value {
+    let mut merged = match base {
         Value::Object(map) => map.clone(),
         _ => Map::new(),
     };
 
     if let Value::Object(override_map) = overrides {
         for (key, value) in override_map {
-            merged.insert(key.clone(), value.clone());
+            let next = match (merged.get(key), value) {
+                (Some(existing @ Value::Object(_)), incoming @ Value::Object(_)) => deep_merge(existing, incoming),
+                _ => value.clone(),
+            };
+            merged.insert(key.clone(), next);
         }
     }
 

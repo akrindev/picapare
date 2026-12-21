@@ -56,6 +56,7 @@ fn compress_image_downscales_oversized_png_to_webp_under_1600px() {
     assert_eq!(small_decoded.height(), 480);
 
     assert!(compress_image(b"not-an-image").is_err());
+    assert!(compress_image(&vec![0_u8; MAX_IMAGE_BYTES + 1]).is_err());
 }
 
 #[laravel::test]
@@ -73,6 +74,13 @@ async fn mirror_from_url_rejects_ssrf_non_https_bad_mime_and_oversized_payload_w
                 .status(200)
                 .header("content-type", "text/html; charset=utf-8")
                 .body("<html>not an image</html>"),
+        )
+        .with(
+            "example.com/unsupported-avif.avif",
+            client::response()
+                .status(200)
+                .header("content-type", "image/avif")
+                .body(vec![0_u8; 64]),
         )
         .with(
             "example.com/too-large.png",
@@ -94,11 +102,17 @@ async fn mirror_from_url_rejects_ssrf_non_https_bad_mime_and_oversized_payload_w
         "https://127.0.0.1/x.png",
         "https://169.254.169.254/x.png",
         "https://10.0.0.5/x.png",
+        "https://0.1.2.3/x.png",
+        "https://240.0.0.1/x.png",
         "https://[::1]/x.png",
         "https://[::ffff:127.0.0.1]/x.png",
+        "https://[64:ff9b::127.0.0.1]/x.png",
+        "https://[2002:7f00:0001::]/x.png",
+        "https://[2001:0::1]/x.png",
         "https://localhost/x.png",
         "https://example.com/redirect-ssrf.png",
         "https://example.com/bad-mime.png",
+        "https://example.com/unsupported-avif.avif",
         "https://example.com/too-large.png",
     ];
 
@@ -142,9 +156,13 @@ async fn mirror_from_url_compresses_deduplicates_by_content_hash_and_stores_cano
 ) -> laravel::Result<()> {
     let disk = storage::fake("public")?;
     let product = Product::factory().create().await?;
+    let category = Category::find_or_fail(product.category_id).await?;
     let png = make_png(1800, 900, 42);
     let expected = compress_image(&png).expect("pre-compress expected PNG");
-    let expected_key = format!("products/{}/{}.{}", product.slug, expected.content_hash, expected.ext);
+    let expected_key = format!(
+        "products/{}/{}/{}.{}",
+        category.slug, product.slug, expected.content_hash, expected.ext
+    );
 
     let _http = client::fake()
         .with(
@@ -525,18 +543,30 @@ async fn variant_merge_overrides_base_specs_without_mutating_product_base(_app: 
         "ram_gb": 8,
         "storage_gb": 128,
         "battery_mah": 5000,
+        "display": {
+            "panel": "oled",
+            "refresh_hz": 60,
+            "nits": 1000,
+        },
     });
     let overrides = json!({
         "ram_gb": 16,
         "storage_gb": 512,
+        "display": {
+            "refresh_hz": 120,
+        },
     });
 
     let merged = effective_specs(&base, &overrides);
     assert_eq!(merged["ram_gb"], 16);
     assert_eq!(merged["storage_gb"], 512);
     assert_eq!(merged["battery_mah"], 5000);
+    assert_eq!(merged["display"]["panel"], "oled");
+    assert_eq!(merged["display"]["refresh_hz"], 120);
+    assert_eq!(merged["display"]["nits"], 1000);
     assert_eq!(base["ram_gb"], 8);
     assert_eq!(base["storage_gb"], 128);
+    assert_eq!(base["display"]["refresh_hz"], 60);
 
     let base_for_factory = base.clone();
     let product = Product::factory()

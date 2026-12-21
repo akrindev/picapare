@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use laravel::db;
 use laravel::model::update;
 use serde_json::{Map, Value, json};
 
@@ -76,35 +77,38 @@ pub async fn recompute_category_scores(category_id: u64) -> laravel::Result<usiz
 
     let scored_count = products.len();
 
-    for mut product in products {
-        let variants = variants_by_product.remove(&product.id).unwrap_or_default();
-        let default_specs = match variants.iter().find(|v| v.is_default) {
-            Some(default_variant) => effective_specs(&product.base_specs, &default_variant.spec_overrides),
-            None => product.base_specs.clone(),
-        };
+    db::transaction(async |_| {
+        for mut product in products {
+            let variants = variants_by_product.remove(&product.id).unwrap_or_default();
+            let default_specs = match variants.iter().find(|v| v.is_default) {
+                Some(default_variant) => effective_specs(&product.base_specs, &default_variant.spec_overrides),
+                None => product.base_specs.clone(),
+            };
 
-        let (product_scores, completeness) =
-            score_effective_specs(&default_specs, &groups, &defs_by_group, &pools, scorable_defs.len());
+            let (product_scores, completeness) =
+                score_effective_specs(&default_specs, &groups, &defs_by_group, &pools, scorable_defs.len());
 
-        update!(product {
-            computed_scores: product_scores,
-            data_completeness: completeness,
-        })
-        .await?;
-
-        for mut variant in variants {
-            let specs = effective_specs(&product.base_specs, &variant.spec_overrides);
-            let (variant_scores, _) =
-                score_effective_specs(&specs, &groups, &defs_by_group, &pools, scorable_defs.len());
-
-            update!(variant {
-                computed_scores: variant_scores,
+            update!(product {
+                computed_scores: product_scores,
+                data_completeness: completeness,
             })
             .await?;
-        }
-    }
 
-    Ok(scored_count)
+            for mut variant in variants {
+                let specs = effective_specs(&product.base_specs, &variant.spec_overrides);
+                let (variant_scores, _) =
+                    score_effective_specs(&specs, &groups, &defs_by_group, &pools, scorable_defs.len());
+
+                update!(variant {
+                    computed_scores: variant_scores,
+                })
+                .await?;
+            }
+        }
+
+        Ok(scored_count)
+    })
+    .await
 }
 
 fn score_effective_specs(

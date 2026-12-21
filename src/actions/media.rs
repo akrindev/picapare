@@ -1,9 +1,10 @@
 use std::future::Future;
+use std::io::Cursor;
 use std::net::{IpAddr, SocketAddr};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ExtendedColorType, ImageEncoder};
+use image::{DynamicImage, ExtendedColorType, ImageEncoder, ImageReader, Limits};
 use ipnet::{Ipv4Net, Ipv6Net};
 use laravel::db::{self, col, values};
 pub use laravel::http::client::{Client as HttpClient, reqwest};
@@ -14,14 +15,16 @@ use laravel::stream::TryStreamExt;
 use sha2::{Digest, Sha256};
 use url::{Host, Url};
 
-use crate::models::{LocalizedText, Product, ProductImage, ProductStatus, ProductVariant};
+use crate::models::{Category, LocalizedText, Product, ProductImage, ProductStatus, ProductVariant};
 
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_IMAGE_WIDTH: u32 = 1600;
+pub const MAX_IMAGE_DIMENSION: u32 = 10_000;
+pub const MAX_IMAGE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
 pub const WEBP_QUALITY: f32 = 82.0;
 const JPEG_FALLBACK_QUALITY: u8 = 82;
 const MAX_REDIRECTS: usize = 5;
-const ALLOWED_IMAGE_MIMES: &[&str] = &["image/jpeg", "image/png", "image/webp", "image/avif"];
+const ALLOWED_IMAGE_MIMES: &[&str] = &["image/jpeg", "image/png", "image/webp"];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompressedImage {
@@ -35,9 +38,25 @@ pub fn compress_image(raw: &[u8]) -> laravel::Result<CompressedImage> {
     if raw.is_empty() {
         return Err(laravel::Error::msg("image payload is empty"));
     }
+    if raw.len() > MAX_IMAGE_BYTES {
+        return Err(laravel::Error::msg(format!(
+            "image exceeds maximum allowed size of {MAX_IMAGE_BYTES} bytes"
+        )));
+    }
 
-    let decoded =
-        image::load_from_memory(raw).map_err(|err| laravel::Error::msg(format!("invalid image payload: {err}")))?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
+    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+
+    let mut reader = ImageReader::new(Cursor::new(raw))
+        .with_guessed_format()
+        .map_err(|err| laravel::Error::msg(format!("invalid image payload: {err}")))?;
+    reader.limits(limits);
+
+    let decoded = reader
+        .decode()
+        .map_err(|err| laravel::Error::msg(format!("invalid or oversized image payload: {err}")))?;
 
     let resized = downscale_if_oversized(decoded);
 
@@ -52,18 +71,42 @@ pub fn compress_image(raw: &[u8]) -> laravel::Result<CompressedImage> {
     })
 }
 
+async fn compress_image_blocking(raw: Vec<u8>) -> laravel::Result<CompressedImage> {
+    tokio::task::spawn_blocking(move || compress_image(&raw))
+        .await
+        .map_err(|err| laravel::Error::msg(format!("image compression task failed: {err}")))?
+}
+
 pub async fn assert_safe_public_url(raw_url: &str) -> laravel::Result<Url> {
-    validate_url_with_resolver(raw_url, |host, port| async move {
+    let (url, _) = resolve_safe_public_url(raw_url).await?;
+    Ok(url)
+}
+
+async fn resolve_safe_public_url(raw_url: &str) -> laravel::Result<(Url, Vec<SocketAddr>)> {
+    let (url, ips) = validate_url_and_ips_with_resolver(raw_url, |host, port| async move {
         let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
             .await
             .map_err(|err| laravel::Error::msg(format!("failed to resolve host `{host}`: {err}")))?
             .collect();
         Ok(addrs.into_iter().map(|addr| addr.ip()).collect())
     })
-    .await
+    .await?;
+
+    let port = url.port_or_known_default().unwrap_or(443);
+    let pinned = ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect();
+    Ok((url, pinned))
 }
 
 pub async fn validate_url_with_resolver<F, Fut>(raw_url: &str, resolver: F) -> laravel::Result<Url>
+where
+    F: FnOnce(String, u16) -> Fut,
+    Fut: Future<Output = laravel::Result<Vec<IpAddr>>>,
+{
+    let (url, _) = validate_url_and_ips_with_resolver(raw_url, resolver).await?;
+    Ok(url)
+}
+
+async fn validate_url_and_ips_with_resolver<F, Fut>(raw_url: &str, resolver: F) -> laravel::Result<(Url, Vec<IpAddr>)>
 where
     F: FnOnce(String, u16) -> Fut,
     Fut: Future<Output = laravel::Result<Vec<IpAddr>>>,
@@ -83,9 +126,15 @@ where
         .host()
         .ok_or_else(|| laravel::Error::msg("image URL is missing a host"))?;
 
-    match host {
-        Host::Ipv4(ip) => reject_if_blocked_ip(IpAddr::V4(ip))?,
-        Host::Ipv6(ip) => reject_if_blocked_ip(IpAddr::V6(ip))?,
+    let resolved_ips = match host {
+        Host::Ipv4(ip) => {
+            reject_if_blocked_ip(IpAddr::V4(ip))?;
+            vec![IpAddr::V4(ip)]
+        }
+        Host::Ipv6(ip) => {
+            reject_if_blocked_ip(IpAddr::V6(ip))?;
+            vec![IpAddr::V6(ip)]
+        }
         Host::Domain(domain) => {
             let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
             if is_blocked_hostname(&normalized) {
@@ -93,6 +142,7 @@ where
             }
             if let Ok(ip) = normalized.parse::<IpAddr>() {
                 reject_if_blocked_ip(ip)?;
+                vec![ip]
             } else {
                 let port = parsed.port_or_known_default().unwrap_or(443);
                 let ips = resolver(normalized.clone(), port).await?;
@@ -101,14 +151,15 @@ where
                         "host `{normalized}` did not resolve to any IP address"
                     )));
                 }
-                for ip in ips {
+                for &ip in &ips {
                     reject_if_blocked_ip(ip)?;
                 }
+                ips
             }
         }
-    }
+    };
 
-    Ok(parsed)
+    Ok((parsed, resolved_ips))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -122,7 +173,9 @@ pub async fn store_product_image_bytes(
     sort_order: i32,
     disk: &str,
 ) -> laravel::Result<ProductImage> {
-    validate_path_segment(&product.slug, "product slug")?;
+    let category = Category::find_or_fail(product.category_id).await?;
+    let category_slug = validate_path_segment(&category.slug, "category slug")?;
+    let product_slug = validate_path_segment(&product.slug, "product slug")?;
 
     if let Some(vid) = variant_id {
         let belongs = ProductVariant::query()
@@ -137,15 +190,15 @@ pub async fn store_product_image_bytes(
         }
     }
 
-    let compressed = compress_image(raw)?;
+    let compressed = compress_image_blocking(raw.to_vec()).await?;
 
     if let Some(existing) = find_product_image_by_hash(product.id, &compressed.content_hash).await? {
         return Ok(existing);
     }
 
     let path = format!(
-        "products/{}/{}.{}",
-        product.slug, compressed.content_hash, compressed.ext
+        "products/{category_slug}/{product_slug}/{}.{}",
+        compressed.content_hash, compressed.ext
     );
     storage::disk(disk)?.put(&path, compressed.bytes.as_slice()).await?;
 
@@ -217,8 +270,8 @@ pub async fn mirror_from_url(
 }
 
 pub async fn store_blog_cover_bytes(post_slug: &str, raw: &[u8], disk: &str) -> laravel::Result<String> {
-    validate_path_segment(post_slug, "blog post slug")?;
-    let compressed = compress_image(raw)?;
+    let post_slug = validate_path_segment(post_slug, "blog post slug")?;
+    let compressed = compress_image_blocking(raw.to_vec()).await?;
     let path = format!("blog/{post_slug}/{}.{}", compressed.content_hash, compressed.ext);
 
     let disk_handle = storage::disk(disk)?;
@@ -278,13 +331,26 @@ pub async fn delete_image(image_id: u64) -> laravel::Result<()> {
 }
 
 async fn fetch_safe_image_bytes(source_url: &str, client: &HttpClient) -> laravel::Result<Vec<u8>> {
-    let mut current_url = assert_safe_public_url(source_url).await?;
+    let (mut current_url, mut pinned_addrs) = resolve_safe_public_url(source_url).await?;
 
     for attempt in 0..=MAX_REDIRECTS {
+        let pin_host = match current_url.host() {
+            Some(Host::Domain(domain)) => Some(domain.to_owned()),
+            _ => None,
+        };
+        let addrs_for_req = pinned_addrs.clone();
+
         let response = client
             .get(current_url.as_str())
             .timeout(10.seconds())
-            .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
+            .configure_transport(move |transport| {
+                let transport = transport.redirect(reqwest::redirect::Policy::none());
+                if let Some(host) = &pin_host {
+                    transport.resolve_to_addrs(host, &addrs_for_req)
+                } else {
+                    transport
+                }
+            })
             .stream()
             .await?;
 
@@ -298,7 +364,7 @@ async fn fetch_safe_image_bytes(source_url: &str, client: &HttpClient) -> larave
             let next_url = current_url
                 .join(location)
                 .map_err(|err| laravel::Error::msg(format!("invalid redirect URL `{location}`: {err}")))?;
-            current_url = assert_safe_public_url(next_url.as_str()).await?;
+            (current_url, pinned_addrs) = resolve_safe_public_url(next_url.as_str()).await?;
             continue;
         }
 
@@ -389,7 +455,7 @@ fn encode_webp_or_jpeg(image: &DynamicImage) -> laravel::Result<(Vec<u8>, &'stat
     Ok((jpeg_bytes, "jpg", "image/jpeg"))
 }
 
-fn validate_path_segment(segment: &str, label: &str) -> laravel::Result<()> {
+fn validate_path_segment<'a>(segment: &'a str, label: &str) -> laravel::Result<&'a str> {
     let trimmed = segment.trim();
     if trimmed.is_empty()
         || trimmed == "."
@@ -401,7 +467,7 @@ fn validate_path_segment(segment: &str, label: &str) -> laravel::Result<()> {
         return Err(laravel::Error::msg(format!("invalid {label} `{segment}`")));
     }
 
-    Ok(())
+    Ok(trimmed)
 }
 
 fn is_blocked_hostname(host: &str) -> bool {
@@ -430,10 +496,15 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
         v4 => v4,
     };
 
+    let this_network: Ipv4Net = "0.0.0.0/8".parse().expect("valid this-network CIDR");
     let cgnat: Ipv4Net = "100.64.0.0/10".parse().expect("valid CGNAT CIDR");
     let benchmark: Ipv4Net = "198.18.0.0/15".parse().expect("valid benchmark CIDR");
+    let reserved_v4: Ipv4Net = "240.0.0.0/4".parse().expect("valid reserved IPv4 CIDR");
     let v6_ula: Ipv6Net = "fc00::/7".parse().expect("valid ULA CIDR");
     let v6_link_local: Ipv6Net = "fe80::/10".parse().expect("valid IPv6 link-local CIDR");
+    let v6_nat64: Ipv6Net = "64:ff9b::/96".parse().expect("valid NAT64 CIDR");
+    let v6_6to4: Ipv6Net = "2002::/16".parse().expect("valid 6to4 CIDR");
+    let v6_teredo: Ipv6Net = "2001::/32".parse().expect("valid Teredo CIDR");
 
     match ip {
         IpAddr::V4(v4) => {
@@ -444,8 +515,10 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
                 || v4.is_unspecified()
                 || v4.is_broadcast()
                 || v4.is_documentation()
+                || this_network.contains(&v4)
                 || cgnat.contains(&v4)
                 || benchmark.contains(&v4)
+                || reserved_v4.contains(&v4)
         }
         IpAddr::V6(v6) => {
             v6.is_loopback()
@@ -453,6 +526,9 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
                 || v6.is_unspecified()
                 || v6_ula.contains(&v6)
                 || v6_link_local.contains(&v6)
+                || v6_nat64.contains(&v6)
+                || v6_6to4.contains(&v6)
+                || v6_teredo.contains(&v6)
         }
     }
 }
