@@ -1,4 +1,5 @@
 pub mod exchange_rates;
+pub mod ingestion;
 pub mod localization;
 pub mod media;
 pub mod products;
