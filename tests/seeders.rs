@@ -4,7 +4,7 @@ use std::io::Cursor;
 use app::models::{
     BlogCategory, BlogPost, BlogStatus, BlogTag, Brand, Category, Comparison, Currency, ExchangeRate, Product,
     ProductBenchmark, ProductImage, ProductReview, ProductStatus, ProductVariant, ReviewPlatform, SpecDefinition,
-    SpecGroup, User, UserRole, VariantRegionalPrice,
+    SpecGroup, SpecPolarity, User, UserRole, VariantRegionalPrice,
 };
 use app::seeders;
 use image::{ImageFormat, Rgba, RgbaImage};
@@ -163,6 +163,14 @@ async fn seeders_are_idempotent_and_populate_all_six_mvp_categories(_app: Applic
             ] {
                 assert!(keys.contains(eprel_key), "leaf `{leaf_slug}` missing `{eprel_key}`");
             }
+            if leaf_slug == "smart-tvs" {
+                let noise_def = defs
+                    .iter()
+                    .find(|d| d.key == "noise_dba")
+                    .expect("smart-tvs must define noise_dba");
+                assert_eq!(noise_def.polarity, SpecPolarity::InfoOnly);
+                assert_eq!(noise_def.scoring_weight, 0.0);
+            }
             if leaf_slug == "refrigerators" {
                 for extra in ["net_capacity_l", "fridge_capacity_l", "freezer_capacity_l"] {
                     assert!(keys.contains(extra), "refrigerators missing `{extra}`");
@@ -265,6 +273,11 @@ async fn seeders_are_idempotent_and_populate_all_six_mvp_categories(_app: Applic
                     "unexpected image key `{}`",
                     image.path_or_url
                 );
+                assert!(
+                    image.alt_text.ja.is_none() && image.alt_text.ar.is_none(),
+                    "product `{}` alt_text must not copy English into ja/ar",
+                    product.slug
+                );
                 disk.assert_exists(&image.path_or_url).await;
             }
 
@@ -285,10 +298,51 @@ async fn seeders_are_idempotent_and_populate_all_six_mvp_categories(_app: Applic
                 "product `{}` expected a YT/TikTok/IG review",
                 product.slug
             );
+            for review in &reviews {
+                assert!(
+                    !review.url.contains("v=pcp"),
+                    "product `{}` still has placeholder review URL `{}`",
+                    product.slug,
+                    review.url
+                );
+                assert!(
+                    review.verdict_summary.ja.is_none() && review.verdict_summary.ar.is_none(),
+                    "product `{}` verdict_summary must not copy English into ja/ar",
+                    product.slug
+                );
+            }
         }
     }
 
     assert!(first_counts.benchmarks > 0, "expected seeded benchmarks");
+
+    // Surface Laptop 7 base_specs and product-level benchmark must match default xplus variant.
+    let surface = Product::query()
+        .filter(Product::slug.eq("microsoft-surface-laptop-7"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(
+        surface.base_specs.get("geekbench_multi").and_then(Value::as_i64),
+        Some(13200)
+    );
+    let surface_benches = ProductBenchmark::query()
+        .filter(ProductBenchmark::product_id.eq(surface.id))
+        .get()
+        .await?;
+    let base_bench = surface_benches
+        .iter()
+        .find(|b| b.variant_id.is_none())
+        .expect("expected product-level benchmark on Surface Laptop 7");
+    assert_eq!(base_bench.score, 13200.0);
+    let elite_variant = ProductVariant::query()
+        .filter(ProductVariant::product_id.eq(surface.id) & ProductVariant::slug.eq("xelite-16-1tb"))
+        .first_or_fail()
+        .await?;
+    let elite_bench = surface_benches
+        .iter()
+        .find(|b| b.variant_id == Some(elite_variant.id))
+        .expect("expected xelite variant benchmark on Surface Laptop 7");
+    assert_eq!(elite_bench.score, 14600.0);
 
     // Featured comparisons: >= 6 (at least 1 per leaf category)
     let featured = Comparison::query()
@@ -347,12 +401,28 @@ async fn seeders_are_idempotent_and_populate_all_six_mvp_categories(_app: Applic
         );
     }
 
+    // Manually drafting an existing product must be preserved on re-seed.
+    let mut drafted = Product::query()
+        .filter(Product::slug.eq("oneplus-13"))
+        .first_or_fail()
+        .await?;
+    laravel::model::update!(drafted {
+        status: ProductStatus::Draft,
+    })
+    .await?;
+
     // Idempotency: run full seeder a second time and confirm exact zero duplicates.
     seeders::database().await?;
     let second_counts = snapshot_counts().await?;
     assert_eq!(
         second_counts, first_counts,
         "re-running seeders created duplicate or divergent rows"
+    );
+    let reloaded = Product::find_or_fail(drafted.id).await?;
+    assert_eq!(
+        reloaded.status,
+        ProductStatus::Draft,
+        "re-seeding must not republish a manually drafted product"
     );
 
     Ok(())
