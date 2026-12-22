@@ -66,10 +66,36 @@ export default function CompareShow({
     const [searchSpec, setSearchSpec] = useState<string>('');
     const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
     const [baselineProductId, setBaselineProductId] = useState<number | null>(items[0]?.productId ?? null);
-    const [highlightedId, setHighlightedId] = useState<number | null>(null);
+    const [hoveredId, setHoveredId] = useState<number | null>(null);
+    const [selectedId, setSelectedId] = useState<number | null>(null);
     const [addModalOpen, setAddModalOpen] = useState<boolean>(false);
     const [shareStatus, setShareStatus] = useState<ShareStatus>('idle');
     const [sharedUrl, setSharedUrl] = useState<string | null>(null);
+
+    const highlightedId = hoveredId ?? selectedId;
+
+    const handleSelectHighlight = useCallback((productId: number) => {
+        setSelectedId((prev) => (prev === productId ? null : productId));
+    }, []);
+
+    const itemsSignature = useMemo(
+        () => items.map((item) => `${item.productId}:${item.activeVariant?.id ?? 0}`).join(','),
+        [items],
+    );
+
+    useEffect(() => {
+        setSharedUrl(null);
+        setShareStatus('idle');
+    }, [itemsSignature]);
+
+    useEffect(() => {
+        if (selectedId !== null && !items.some((item) => item.productId === selectedId)) {
+            setSelectedId(null);
+        }
+        if (hoveredId !== null && !items.some((item) => item.productId === hoveredId)) {
+            setHoveredId(null);
+        }
+    }, [items, selectedId, hoveredId]);
 
     const effectivePresetSlug =
         activePresetSlug === VALUE_PRESET_SLUG || presets.some((p) => p.slug === activePresetSlug)
@@ -262,13 +288,19 @@ export default function CompareShow({
                     ? `${window.location.origin}${data.url}`
                     : data.url;
             setSharedUrl(absoluteUrl);
+            let copied = false;
             try {
-                await navigator.clipboard?.writeText(absoluteUrl);
+                if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(absoluteUrl);
+                    copied = true;
+                }
             } catch {
-                // Keep URL visible inline if clipboard API is unavailable.
+                copied = false;
             }
-            setShareStatus('copied');
-            window.setTimeout(() => setShareStatus('idle'), 3500);
+            setShareStatus(copied ? 'copied' : 'ready');
+            if (copied) {
+                window.setTimeout(() => setShareStatus('idle'), 3500);
+            }
         } catch {
             setShareStatus('error');
             window.setTimeout(() => setShareStatus('idle'), 2800);
@@ -482,6 +514,10 @@ export default function CompareShow({
                             maxItems={maxItems}
                             onOpenAddModal={() => setAddModalOpen(true)}
                             onShare={() => void handleShare()}
+                            onDismissSharedUrl={() => {
+                                setSharedUrl(null);
+                                setShareStatus('idle');
+                            }}
                             shareStatus={shareStatus}
                             sharedUrl={sharedUrl}
                         />
@@ -507,7 +543,8 @@ export default function CompareShow({
                                 onMoveSlot={handleMoveSlot}
                                 onRemoveSlot={handleRemoveSlot}
                                 onSwitchVariant={handleSwitchVariant}
-                                onHighlight={setHighlightedId}
+                                onHover={setHoveredId}
+                                onSelect={handleSelectHighlight}
                             />
                         </div>
 
@@ -553,7 +590,8 @@ export default function CompareShow({
                                     specGroups={specGroups}
                                     baselineId={effectiveBaselineId}
                                     highlightedId={highlightedId}
-                                    onHighlight={setHighlightedId}
+                                    onHover={setHoveredId}
+                                    onSelect={handleSelectHighlight}
                                     activePresetLabel={activePresetLabel}
                                     locale={locale}
                                     dir={dir}
@@ -564,8 +602,10 @@ export default function CompareShow({
                                     specGroups={specGroups}
                                     baselineId={effectiveBaselineId}
                                     highlightedId={highlightedId}
-                                    onHighlight={setHighlightedId}
+                                    onHover={setHoveredId}
+                                    onSelect={handleSelectHighlight}
                                     locale={locale}
+                                    dir={dir}
                                 />
                             </div>
 
@@ -576,7 +616,8 @@ export default function CompareShow({
                                 locale={locale}
                                 baselineId={effectiveBaselineId}
                                 highlightedId={highlightedId}
-                                onHighlight={setHighlightedId}
+                                onHover={setHoveredId}
+                                onSelect={handleSelectHighlight}
                             />
                         </MotionSection>
                     </>

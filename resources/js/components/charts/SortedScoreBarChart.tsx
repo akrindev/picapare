@@ -21,7 +21,8 @@ export interface SortedScoreBarChartProps {
     specGroups: SpecGroupRow[];
     baselineId: number | null;
     highlightedId: number | null;
-    onHighlight: (productId: number | null) => void;
+    onHover: (productId: number | null) => void;
+    onSelect: (productId: number) => void;
     activePresetLabel: string;
     locale: Locale;
     dir: Direction;
@@ -34,7 +35,8 @@ export function SortedScoreBarChart({
     specGroups,
     baselineId,
     highlightedId,
-    onHighlight,
+    onHover,
+    onSelect,
     activePresetLabel,
     locale,
     dir,
@@ -157,11 +159,11 @@ export function SortedScoreBarChart({
                             <button
                                 key={item.productId}
                                 type="button"
-                                onMouseEnter={() => onHighlight(item.productId)}
-                                onMouseLeave={() => onHighlight(null)}
-                                onFocus={() => onHighlight(item.productId)}
-                                onBlur={() => onHighlight(null)}
-                                onClick={() => onHighlight(highlightedId === item.productId ? null : item.productId)}
+                                onMouseEnter={() => onHover(item.productId)}
+                                onMouseLeave={() => onHover(null)}
+                                onFocus={() => onHover(item.productId)}
+                                onBlur={() => onHover(null)}
+                                onClick={() => onSelect(item.productId)}
                                 className={cn(
                                     'flex w-full cursor-pointer flex-col gap-1 border p-2 text-start transition-opacity',
                                     isHighlighted

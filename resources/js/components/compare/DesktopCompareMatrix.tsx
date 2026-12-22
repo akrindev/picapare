@@ -1,9 +1,11 @@
-import { ChevronDownIcon, ChevronRightIcon, InfoIcon } from 'lucide-react';
+import { ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, InfoIcon } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { SlotBadge } from '@/components/charts/palette';
 import { SpecSparkbar } from '@/components/charts/SpecSparkbar';
 import {
     analyzeSpecRow,
+    computePriceWinners,
+    computeScoreWinners,
     formatSignedPriceDelta,
     formatSignedScoreDelta,
     type ComputedSlotMetrics,
@@ -35,7 +37,8 @@ export interface DesktopCompareMatrixProps {
     onMoveSlot: (fromIndex: number, toIndex: number) => void;
     onRemoveSlot: (productId: number) => void;
     onSwitchVariant: (productId: number, variantSlug: string) => void;
-    onHighlight: (productId: number | null) => void;
+    onHover: (productId: number | null) => void;
+    onSelect: (productId: number) => void;
 }
 
 export function DesktopCompareMatrix({
@@ -58,7 +61,8 @@ export function DesktopCompareMatrix({
     onMoveSlot,
     onRemoveSlot,
     onSwitchVariant,
-    onHighlight,
+    onHover,
+    onSelect,
 }: DesktopCompareMatrixProps) {
     const t = getMessages(locale);
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -93,7 +97,7 @@ export function DesktopCompareMatrix({
         const target = headerCellRefs.current[productId];
         if (target) {
             target.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-            onHighlight(productId);
+            onSelect(productId);
         }
     };
 
@@ -130,26 +134,8 @@ export function DesktopCompareMatrix({
     }, [specGroups, query, rawSlots, baselineMetric, t.common.yes, t.common.no, locale, diffOnly]);
 
     const validPrices = orderedMetrics.map((m) => m.priceMinor).filter((n): n is number => n !== null);
-    const minPrice = validPrices.length >= 2 ? Math.min(...validPrices) : null;
-    const priceWinners = new Set<number>();
-    if (minPrice !== null) {
-        const leaders = orderedMetrics.filter((m) => m.priceMinor === minPrice);
-        if (leaders.length > 0 && leaders.length < validPrices.length) {
-            for (const entry of leaders) priceWinners.add(entry.slot.productId);
-        }
-    }
-
-    const validScores = orderedMetrics.map((m) => m.displayScore).filter((n): n is number => n !== null);
-    const maxScore = validScores.length >= 2 ? Math.max(...validScores) : null;
-    const scoreWinners = new Set<number>();
-    if (maxScore !== null) {
-        const leaders = orderedMetrics.filter(
-            (m) => m.displayScore !== null && Math.abs(m.displayScore - maxScore) < 0.05,
-        );
-        if (leaders.length > 0 && leaders.length < validScores.length) {
-            for (const entry of leaders) scoreWinners.add(entry.slot.productId);
-        }
-    }
+    const priceWinners = useMemo(() => computePriceWinners(orderedMetrics), [orderedMetrics]);
+    const scoreWinners = useMemo(() => computeScoreWinners(orderedMetrics), [orderedMetrics]);
 
     const getStickyBaselineClass = (isBase: boolean, isHead: boolean, solidBg = 'bg-card') =>
         cn(
@@ -190,7 +176,10 @@ export function DesktopCompareMatrix({
                     </div>
 
                     {hasOverflowEnd && (
-                        <span className="font-mono text-[10px] text-muted-foreground">{t.compare.scrollHint} →</span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                            <span>{t.compare.scrollHint}</span>
+                            <ArrowRightIcon className="size-3 rtl:rotate-180" aria-hidden="true" />
+                        </span>
                     )}
                 </div>
 
@@ -198,7 +187,7 @@ export function DesktopCompareMatrix({
                     <div
                         ref={scrollContainerRef}
                         onScroll={updateOverflowState}
-                        className="max-h-[78vh] overflow-auto snap-x snap-mandatory xl:snap-none"
+                        className="max-h-[78vh] scroll-ps-[424px] overflow-auto snap-x snap-mandatory xl:scroll-ps-[448px] xl:snap-none"
                     >
                         <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs">
                             <thead>
@@ -222,7 +211,8 @@ export function DesktopCompareMatrix({
                                                     headerCellRefs.current[metric.slot.productId] = el;
                                                 }}
                                                 className={cn(
-                                                    'sticky top-0 w-[224px] min-w-[224px] snap-start border-e border-b border-border bg-card p-0 align-top last:border-e-0 xl:w-[216px] xl:min-w-[216px]',
+                                                    'sticky top-0 w-[224px] min-w-[224px] border-e border-b border-border bg-card p-0 align-top last:border-e-0 xl:w-[216px] xl:min-w-[216px]',
+                                                    !isBase && 'snap-start',
                                                     isBase ? 'z-[35]' : 'z-30',
                                                     getStickyBaselineClass(isBase, true),
                                                 )}
@@ -247,9 +237,7 @@ export function DesktopCompareMatrix({
                                                     onSwitchVariant={(slug) =>
                                                         onSwitchVariant(metric.slot.productId, slug)
                                                     }
-                                                    onHighlight={(active) =>
-                                                        onHighlight(active ? metric.slot.productId : null)
-                                                    }
+                                                    onHover={(active) => onHover(active ? metric.slot.productId : null)}
                                                 />
                                             </th>
                                         );
@@ -259,7 +247,7 @@ export function DesktopCompareMatrix({
 
                             <tbody>
                                 <tr>
-                                    <th className="sticky start-0 z-20 border-e border-b border-border bg-muted/40 px-3 py-2.5 text-start font-mono text-[10px] font-semibold tracking-wider text-foreground uppercase">
+                                    <th className="sticky start-0 z-20 border-e border-b border-border bg-muted px-3 py-2.5 text-start font-mono text-[10px] font-semibold tracking-wider text-foreground uppercase">
                                         {t.compare.priceRow} ({currency})
                                     </th>
                                     {orderedMetrics.map((metric) => {
@@ -310,7 +298,7 @@ export function DesktopCompareMatrix({
                                 </tr>
 
                                 <tr>
-                                    <th className="sticky start-0 z-20 border-e border-b border-border bg-muted/40 px-3 py-2.5 text-start font-mono text-[10px] font-semibold tracking-wider text-foreground uppercase">
+                                    <th className="sticky start-0 z-20 border-e border-b border-border bg-muted px-3 py-2.5 text-start font-mono text-[10px] font-semibold tracking-wider text-foreground uppercase">
                                         {t.compare.scoreRow}
                                         {isValuePreset && (
                                             <span className="ms-1.5 border border-primary/50 bg-primary/10 px-1 py-px text-[8px] text-primary">
@@ -360,7 +348,7 @@ export function DesktopCompareMatrix({
                                 </tr>
 
                                 <tr>
-                                    <th className="sticky start-0 z-20 border-e border-b border-border bg-muted/40 px-3 py-2.5 text-start font-mono text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    <th className="sticky start-0 z-20 border-e border-b border-border bg-muted px-3 py-2.5 text-start font-mono text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
                                         {t.compare.completenessRow}
                                     </th>
                                     {orderedMetrics.map((metric) => {
@@ -507,9 +495,9 @@ export function DesktopCompareMatrix({
                                                                     <td
                                                                         key={metric.slot.productId}
                                                                         onMouseEnter={() =>
-                                                                            onHighlight(metric.slot.productId)
+                                                                            onHover(metric.slot.productId)
                                                                         }
-                                                                        onMouseLeave={() => onHighlight(null)}
+                                                                        onMouseLeave={() => onHover(null)}
                                                                         className={cn(
                                                                             'border-e border-b border-border bg-card px-3 py-2.5 align-top transition-colors last:border-e-0',
                                                                             getStickyBaselineClass(isBase, false),

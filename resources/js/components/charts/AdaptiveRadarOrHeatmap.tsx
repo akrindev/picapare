@@ -6,15 +6,17 @@ import { EASE_MECHANICAL } from '@/components/motion/motion-section';
 import { formatScore } from '@/lib/currency';
 import { getMessages } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { Locale, SpecGroupRow } from '@/types/picapare';
+import type { Direction, Locale, SpecGroupRow } from '@/types/picapare';
 
 export interface AdaptiveRadarOrHeatmapProps {
     items: ChartScoreItem[];
     specGroups: SpecGroupRow[];
     baselineId: number | null;
     highlightedId: number | null;
-    onHighlight: (productId: number | null) => void;
+    onHover: (productId: number | null) => void;
+    onSelect: (productId: number) => void;
     locale: Locale;
+    dir: Direction;
 }
 
 type VizMode = 'radar' | 'heatmap';
@@ -59,20 +61,21 @@ export function AdaptiveRadarOrHeatmap({
     specGroups,
     baselineId,
     highlightedId,
-    onHighlight,
+    onHover,
+    onSelect,
     locale,
+    dir,
 }: AdaptiveRadarOrHeatmapProps) {
     const t = getMessages(locale);
-    const shouldAutoHeatmap = items.length >= 5;
-    const [mode, setMode] = useState<VizMode>(shouldAutoHeatmap ? 'heatmap' : 'radar');
+    const forceSpotlight = items.length >= 5;
+    const [mode, setMode] = useState<VizMode>(forceSpotlight ? 'heatmap' : 'radar');
     const [spotlight, setSpotlight] = useState<boolean>(false);
 
     useEffect(() => {
         setMode(items.length >= 5 ? 'heatmap' : 'radar');
-        if (items.length >= 5) {
-            setSpotlight(true);
-        }
     }, [items.length]);
+
+    const effectiveSpotlight = forceSpotlight || spotlight;
 
     const axes = useMemo(
         () =>
@@ -108,13 +111,27 @@ export function AdaptiveRadarOrHeatmap({
         return set;
     }, [baselineId, highlightedId, items]);
 
+    const missingAxisItems = useMemo(
+        () =>
+            items.filter((item) =>
+                axes.some((axis) => {
+                    const score = item.groupScores[axis.slug];
+                    return typeof score !== 'number' || !Number.isFinite(score);
+                }),
+            ),
+        [items, axes],
+    );
+
+    const focusedItemId = highlightedId ?? baselineId ?? items[0]?.productId ?? null;
+    const focusedItem = items.find((item) => item.productId === focusedItemId) ?? null;
+
     return (
         <div className="flex h-full flex-col border border-border bg-card text-start">
             <div className="flex flex-col gap-3 border-b border-border p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                         <p className="font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
-                            {shouldAutoHeatmap ? t.compare.autoHeatmapNote : `${items.length} ${t.compare.slotsCount}`}
+                            {forceSpotlight ? t.compare.autoHeatmapNote : `${items.length} ${t.compare.slotsCount}`}
                         </p>
                         <h3 className="mt-0.5 text-sm font-semibold text-foreground">
                             {effectiveMode === 'radar' ? t.compare.radarTitle : t.compare.heatmapTitle}
@@ -125,12 +142,13 @@ export function AdaptiveRadarOrHeatmap({
                         {effectiveMode === 'radar' && (
                             <button
                                 type="button"
+                                disabled={forceSpotlight}
                                 onClick={() => setSpotlight((prev) => !prev)}
-                                aria-pressed={spotlight}
+                                aria-pressed={effectiveSpotlight}
                                 title={t.compare.spotlightHint}
                                 className={cn(
-                                    'cursor-pointer rounded-none border px-2 py-1 font-mono text-[10px] uppercase transition-colors',
-                                    spotlight
+                                    'cursor-pointer rounded-none border px-2 py-1 font-mono text-[10px] uppercase transition-colors disabled:cursor-not-allowed',
+                                    effectiveSpotlight
                                         ? 'border-primary bg-primary text-primary-foreground'
                                         : 'border-border bg-background text-muted-foreground hover:text-foreground',
                                 )}
@@ -171,10 +189,19 @@ export function AdaptiveRadarOrHeatmap({
                     </div>
                 </div>
 
-                {effectiveMode === 'radar' && spotlight && (
-                    <p className="border-s-2 border-primary ps-2 font-mono text-[10px] text-muted-foreground">
-                        {t.compare.spotlightHint}
-                    </p>
+                {effectiveMode === 'radar' && (effectiveSpotlight || missingAxisItems.length > 0) && (
+                    <div className="flex flex-col gap-1">
+                        {effectiveSpotlight && (
+                            <p className="border-s-2 border-primary ps-2 font-mono text-[10px] text-muted-foreground">
+                                {t.compare.spotlightHint}
+                            </p>
+                        )}
+                        {missingAxisItems.length > 0 && (
+                            <p className="font-mono text-[10px] text-muted-foreground">
+                                {t.product.groupScores}: {missingAxisItems.length}/{items.length} (—)
+                            </p>
+                        )}
+                    </div>
                 )}
             </div>
 
@@ -224,6 +251,8 @@ export function AdaptiveRadarOrHeatmap({
                                             <text
                                                 x={labelPt.x + 4}
                                                 y={labelPt.y + 3}
+                                                direction="ltr"
+                                                textAnchor="start"
                                                 fontSize={8}
                                                 fill="currentColor"
                                                 fillOpacity={0.5}
@@ -240,7 +269,22 @@ export function AdaptiveRadarOrHeatmap({
                                     const outer = polarToCartesian(RADAR_CX, RADAR_CY, RADAR_RADIUS, angle);
                                     const labelPos = polarToCartesian(RADAR_CX, RADAR_CY, RADAR_RADIUS + 20, angle);
                                     const cos = Math.cos(angle);
-                                    const anchor = cos > 0.25 ? 'start' : cos < -0.25 ? 'end' : 'middle';
+                                    const anchor =
+                                        dir === 'rtl'
+                                            ? cos > 0.25
+                                                ? 'end'
+                                                : cos < -0.25
+                                                  ? 'start'
+                                                  : 'middle'
+                                            : cos > 0.25
+                                              ? 'start'
+                                              : cos < -0.25
+                                                ? 'end'
+                                                : 'middle';
+                                    const focusedScore = focusedItem ? focusedItem.groupScores[axis.slug] : null;
+                                    const isFocusedMissing =
+                                        focusedItem !== null &&
+                                        (typeof focusedScore !== 'number' || !Number.isFinite(focusedScore));
 
                                     return (
                                         <g key={axis.id}>
@@ -250,8 +294,9 @@ export function AdaptiveRadarOrHeatmap({
                                                 x2={outer.x}
                                                 y2={outer.y}
                                                 stroke="currentColor"
-                                                strokeOpacity={0.18}
-                                                strokeWidth={0.75}
+                                                strokeOpacity={isFocusedMissing ? 0.5 : 0.18}
+                                                strokeWidth={isFocusedMissing ? 1.1 : 0.75}
+                                                strokeDasharray={isFocusedMissing ? '3 3' : undefined}
                                             />
                                             <text
                                                 x={labelPos.x}
@@ -259,10 +304,11 @@ export function AdaptiveRadarOrHeatmap({
                                                 textAnchor={anchor}
                                                 fontSize={10}
                                                 fill="currentColor"
-                                                fillOpacity={0.85}
+                                                fillOpacity={isFocusedMissing ? 0.5 : 0.85}
                                                 className="font-sans font-medium"
                                             >
                                                 {shortAxisLabel(axis.name)}
+                                                {isFocusedMissing ? ' (—)' : ''}
                                             </text>
                                         </g>
                                     );
@@ -270,10 +316,10 @@ export function AdaptiveRadarOrHeatmap({
 
                                 {items.map((item) => {
                                     const color = getSlotColor(item.slotIndex);
-                                    const isFocused = spotlight
+                                    const isFocused = effectiveSpotlight
                                         ? activeSpotlightIds.has(item.productId)
                                         : highlightedId === null || highlightedId === item.productId;
-                                    const strokeOpacity = spotlight
+                                    const strokeOpacity = effectiveSpotlight
                                         ? activeSpotlightIds.has(item.productId)
                                             ? 1
                                             : 0.1
@@ -282,7 +328,7 @@ export function AdaptiveRadarOrHeatmap({
                                           : isFocused
                                             ? 1
                                             : 0.16;
-                                    const fillOpacity = spotlight
+                                    const fillOpacity = effectiveSpotlight
                                         ? activeSpotlightIds.has(item.productId)
                                             ? 0.18
                                             : 0.02
@@ -315,16 +361,15 @@ export function AdaptiveRadarOrHeatmap({
                                     const polygonPoints = validPoints
                                         .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
                                         .join(' ');
+                                    const hasMissingAxis = validPoints.length < axes.length;
 
                                     return (
                                         <g
                                             key={item.productId}
                                             className="cursor-pointer"
-                                            onMouseEnter={() => onHighlight(item.productId)}
-                                            onMouseLeave={() => onHighlight(null)}
-                                            onClick={() =>
-                                                onHighlight(highlightedId === item.productId ? null : item.productId)
-                                            }
+                                            onMouseEnter={() => onHover(item.productId)}
+                                            onMouseLeave={() => onHover(null)}
+                                            onClick={() => onSelect(item.productId)}
                                         >
                                             <motion.polygon
                                                 initial={false}
@@ -336,6 +381,7 @@ export function AdaptiveRadarOrHeatmap({
                                                 transition={{ duration: 0.28, ease: EASE_MECHANICAL }}
                                                 fill={color}
                                                 stroke={color}
+                                                strokeDasharray={hasMissingAxis ? '4 2' : undefined}
                                                 strokeWidth={
                                                     highlightedId === item.productId || item.productId === baselineId
                                                         ? 2.25
@@ -381,13 +427,9 @@ export function AdaptiveRadarOrHeatmap({
                                             >
                                                 <button
                                                     type="button"
-                                                    onMouseEnter={() => onHighlight(item.productId)}
-                                                    onMouseLeave={() => onHighlight(null)}
-                                                    onClick={() =>
-                                                        onHighlight(
-                                                            highlightedId === item.productId ? null : item.productId,
-                                                        )
-                                                    }
+                                                    onMouseEnter={() => onHover(item.productId)}
+                                                    onMouseLeave={() => onHover(null)}
+                                                    onClick={() => onSelect(item.productId)}
                                                     title={`${item.brandName} ${item.name}`}
                                                     className="inline-flex cursor-pointer flex-col items-center gap-1"
                                                 >
@@ -424,8 +466,9 @@ export function AdaptiveRadarOrHeatmap({
                                             return (
                                                 <td
                                                     key={item.productId}
-                                                    onMouseEnter={() => onHighlight(item.productId)}
-                                                    onMouseLeave={() => onHighlight(null)}
+                                                    onMouseEnter={() => onHover(item.productId)}
+                                                    onMouseLeave={() => onHover(null)}
+                                                    onClick={() => onSelect(item.productId)}
                                                     className={cn(
                                                         'cursor-pointer border-e border-border px-1.5 py-2 text-center font-mono text-[11px] font-semibold tabular-nums transition-opacity last:border-e-0',
                                                         style.bgClass,
@@ -456,8 +499,9 @@ export function AdaptiveRadarOrHeatmap({
                                         return (
                                             <td
                                                 key={item.productId}
-                                                onMouseEnter={() => onHighlight(item.productId)}
-                                                onMouseLeave={() => onHighlight(null)}
+                                                onMouseEnter={() => onHover(item.productId)}
+                                                onMouseLeave={() => onHover(null)}
+                                                onClick={() => onSelect(item.productId)}
                                                 className={cn(
                                                     'cursor-pointer border-e border-border px-1.5 py-2 text-center font-mono text-[11px] font-bold tabular-nums transition-opacity last:border-e-0',
                                                     style.bgClass,
@@ -480,16 +524,16 @@ export function AdaptiveRadarOrHeatmap({
                         const isHighlighted = highlightedId === item.productId;
                         const isBaseline = item.productId === baselineId;
                         const isDimmed =
-                            spotlight && effectiveMode === 'radar'
+                            effectiveSpotlight && effectiveMode === 'radar'
                                 ? !activeSpotlightIds.has(item.productId)
                                 : highlightedId !== null && !isHighlighted && !isBaseline;
                         return (
                             <button
                                 key={item.productId}
                                 type="button"
-                                onMouseEnter={() => onHighlight(item.productId)}
-                                onMouseLeave={() => onHighlight(null)}
-                                onClick={() => onHighlight(highlightedId === item.productId ? null : item.productId)}
+                                onMouseEnter={() => onHover(item.productId)}
+                                onMouseLeave={() => onHover(null)}
+                                onClick={() => onSelect(item.productId)}
                                 className={cn(
                                     'inline-flex cursor-pointer items-center gap-1.5 rounded-none border px-1.5 py-1 text-[10px] transition-opacity',
                                     isHighlighted

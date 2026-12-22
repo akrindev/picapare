@@ -14,7 +14,7 @@ import { getMessages } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { Locale, ScoringPreset } from '@/types/picapare';
 
-export type ShareStatus = 'idle' | 'saving' | 'copied' | 'error';
+export type ShareStatus = 'idle' | 'saving' | 'copied' | 'ready' | 'error';
 
 export interface CompareToolbarProps {
     locale: Locale;
@@ -35,6 +35,7 @@ export interface CompareToolbarProps {
     maxItems: number;
     onOpenAddModal: () => void;
     onShare: () => void;
+    onDismissSharedUrl: () => void;
     shareStatus: ShareStatus;
     sharedUrl: string | null;
 }
@@ -58,6 +59,7 @@ export function CompareToolbar({
     maxItems,
     onOpenAddModal,
     onShare,
+    onDismissSharedUrl,
     shareStatus,
     sharedUrl,
 }: CompareToolbarProps) {
@@ -127,7 +129,7 @@ export function CompareToolbar({
                         disabled={itemCount < 2 || shareStatus === 'saving'}
                         className={cn(
                             'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-none border px-2.5 font-mono text-[10px] font-semibold uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-45',
-                            shareStatus === 'copied'
+                            shareStatus === 'copied' || shareStatus === 'ready'
                                 ? 'border-[#007A59] bg-[#007A59] text-white'
                                 : shareStatus === 'error'
                                   ? 'border-destructive bg-destructive text-destructive-foreground'
@@ -146,9 +148,11 @@ export function CompareToolbar({
                                 ? t.compare.sharing
                                 : shareStatus === 'copied'
                                   ? t.compare.copied
-                                  : shareStatus === 'error'
-                                    ? t.compare.shareError
-                                    : t.compare.shareLink}
+                                  : shareStatus === 'ready'
+                                    ? t.compare.shareReady
+                                    : shareStatus === 'error'
+                                      ? t.compare.shareError
+                                      : t.compare.shareLink}
                         </span>
                     </button>
                 </div>
@@ -230,12 +234,27 @@ export function CompareToolbar({
                 </div>
             </div>
 
-            {sharedUrl && shareStatus === 'copied' && (
+            {sharedUrl && (
                 <div className="flex flex-wrap items-center justify-between gap-2 border border-[#007A59]/50 bg-[#007A59]/10 px-3 py-1.5 font-mono text-[10px]">
-                    <span className="truncate text-foreground">{sharedUrl}</span>
-                    <span className="shrink-0 font-semibold text-[#007A59] uppercase dark:text-[#34D399]">
-                        {t.compare.copied}
-                    </span>
+                    <a
+                        href={sharedUrl}
+                        className="min-w-0 flex-1 truncate text-foreground underline-offset-2 hover:underline"
+                    >
+                        {sharedUrl}
+                    </a>
+                    <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-semibold text-[#007A59] uppercase dark:text-[#34D399]">
+                            {shareStatus === 'copied' ? t.compare.copied : t.compare.shareReady}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={onDismissSharedUrl}
+                            aria-label={t.common.close}
+                            className="inline-flex size-4 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
+                        >
+                            <XIcon className="size-3" />
+                        </button>
+                    </div>
                 </div>
             )}
         </div>

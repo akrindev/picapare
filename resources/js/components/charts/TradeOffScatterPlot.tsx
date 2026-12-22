@@ -24,7 +24,8 @@ export interface TradeOffScatterPlotProps {
     locale: Locale;
     baselineId: number | null;
     highlightedId: number | null;
-    onHighlight: (productId: number | null) => void;
+    onHover: (productId: number | null) => void;
+    onSelect: (productId: number) => void;
 }
 
 interface AxisOption {
@@ -69,7 +70,8 @@ export function TradeOffScatterPlot({
     locale,
     baselineId,
     highlightedId,
-    onHighlight,
+    onHover,
+    onSelect,
 }: TradeOffScatterPlotProps) {
     const t = getMessages(locale);
     const [xKey, setXKey] = useState<string>('__price__');
@@ -327,6 +329,7 @@ export function TradeOffScatterPlot({
                                             <text
                                                 x={px}
                                                 y={PAD_TOP + innerH + 18}
+                                                direction="ltr"
                                                 textAnchor="middle"
                                                 fontSize={9}
                                                 fill="currentColor"
@@ -338,6 +341,7 @@ export function TradeOffScatterPlot({
                                             <text
                                                 x={PAD_START - 8}
                                                 y={py + 3}
+                                                direction="ltr"
                                                 textAnchor="end"
                                                 fontSize={9}
                                                 fill="currentColor"
@@ -424,11 +428,9 @@ export function TradeOffScatterPlot({
                                             }}
                                             transition={{ duration: 0.3, ease: EASE_MECHANICAL }}
                                             className="cursor-pointer"
-                                            onMouseEnter={() => onHighlight(item.productId)}
-                                            onMouseLeave={() => onHighlight(null)}
-                                            onClick={() =>
-                                                onHighlight(highlightedId === item.productId ? null : item.productId)
-                                            }
+                                            onMouseEnter={() => onHover(item.productId)}
+                                            onMouseLeave={() => onHover(null)}
+                                            onClick={() => onSelect(item.productId)}
                                         >
                                             {isBaseline && (
                                                 <rect
@@ -453,6 +455,7 @@ export function TradeOffScatterPlot({
                                             <text
                                                 x={0}
                                                 y={3.5}
+                                                direction="ltr"
                                                 textAnchor="middle"
                                                 fontSize={9}
                                                 fill={swatch.textColor}

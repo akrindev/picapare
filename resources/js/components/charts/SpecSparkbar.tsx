@@ -32,6 +32,7 @@ function computeBarRatio(numericValue: number | null, minValue: number | null, m
     if (maxValue === minValue) return numericValue === 0 ? 0 : 1;
 
     if (minValue >= 0 && maxValue > 0) {
+        if (numericValue <= 0) return 0;
         return Math.max(0.06, Math.min(1, numericValue / maxValue));
     }
     const span = maxValue - minValue;

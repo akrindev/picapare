@@ -165,9 +165,12 @@ export function computeSlotMetrics(
             }
         } else if (activePreset) {
             const weighted = computeWeightedScore(entry.groupScores, activePreset.weights);
-            if (weighted !== null) {
-                displayScore = weighted;
-            }
+            displayScore =
+                weighted !== null
+                    ? weighted
+                    : activePreset.slug === 'balanced' && Object.keys(activePreset.weights).length === 0
+                      ? entry.balancedScore
+                      : null;
         }
 
         return {
@@ -371,7 +374,7 @@ export function analyzeSpecRow(
                     deltaText = `+${yesLabel}`;
                     deltaSentiment = 'better';
                 } else {
-                    deltaText = `-${noLabel}`;
+                    deltaText = `-${yesLabel}`;
                     deltaSentiment = 'worse';
                 }
             } else if (def.polarity === 'enum_rank' && rankScore !== null && baselineRank !== null) {
@@ -432,6 +435,30 @@ export function buildComparePathFromSlots(
 
 export function formatScoreValue(score: number | null): string {
     return formatScore(score);
+}
+
+export function computePriceWinners(metrics: ComputedSlotMetrics[]): Set<number> {
+    const validPrices = metrics.map((m) => m.priceMinor).filter((n): n is number => n !== null);
+    const winners = new Set<number>();
+    if (validPrices.length < 2) return winners;
+    const minPrice = Math.min(...validPrices);
+    const leaders = metrics.filter((m) => m.priceMinor === minPrice);
+    if (leaders.length > 0 && leaders.length < validPrices.length) {
+        for (const entry of leaders) winners.add(entry.slot.productId);
+    }
+    return winners;
+}
+
+export function computeScoreWinners(metrics: ComputedSlotMetrics[]): Set<number> {
+    const validScores = metrics.map((m) => m.displayScore).filter((n): n is number => n !== null);
+    const winners = new Set<number>();
+    if (validScores.length < 2) return winners;
+    const maxScore = Math.max(...validScores);
+    const leaders = metrics.filter((m) => m.displayScore !== null && Math.abs(m.displayScore - maxScore) < 0.05);
+    if (leaders.length > 0 && leaders.length < validScores.length) {
+        for (const entry of leaders) winners.add(entry.slot.productId);
+    }
+    return winners;
 }
 
 export function sortSlotsForRanking(

@@ -5,6 +5,8 @@ import { getSlotColor, SlotBadge } from '@/components/charts/palette';
 import { SpecSparkbar } from '@/components/charts/SpecSparkbar';
 import {
     analyzeSpecRow,
+    computePriceWinners,
+    computeScoreWinners,
     formatSignedPriceDelta,
     formatSignedScoreDelta,
     sortSlotsForRanking,
@@ -135,6 +137,8 @@ export function MobileCompareView({
     const validPrices = metrics.map((m) => m.priceMinor).filter((n): n is number => n !== null);
     const minPrice = validPrices.length > 0 ? Math.min(...validPrices) : null;
     const maxPrice = validPrices.length > 0 ? Math.max(...validPrices) : null;
+    const scoreWinners = useMemo(() => computeScoreWinners(metrics), [metrics]);
+    const priceWinners = useMemo(() => computePriceWinners(metrics), [metrics]);
 
     return (
         <div className="flex flex-col gap-3 text-start">
@@ -504,7 +508,7 @@ export function MobileCompareView({
                                                 numericValue={metric.displayScore}
                                                 minValue={0}
                                                 maxValue={100}
-                                                isWinner={idx === 0 && metric.displayScore !== null}
+                                                isWinner={scoreWinners.has(metric.slot.productId)}
                                                 isBaseline={isBase}
                                                 deltaText={scoreDelta?.text ?? null}
                                                 deltaSentiment={scoreDelta?.sentiment ?? null}
@@ -560,7 +564,7 @@ export function MobileCompareView({
                                                     numericValue={metric.priceMinor}
                                                     minValue={minPrice}
                                                     maxValue={maxPrice}
-                                                    isWinner={idx === 0 && metric.priceMinor !== null}
+                                                    isWinner={priceWinners.has(metric.slot.productId)}
                                                     isBaseline={isBase}
                                                     deltaText={priceDelta?.text ?? null}
                                                     deltaSentiment={priceDelta?.sentiment ?? null}

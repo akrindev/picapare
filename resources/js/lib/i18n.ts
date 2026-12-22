@@ -277,6 +277,7 @@ export interface Messages {
         shareLink: string;
         sharing: string;
         copied: string;
+        shareReady: string;
         shareError: string;
         baselineBadge: string;
         pinBaseline: string;
@@ -574,6 +575,7 @@ const MESSAGES: Record<Locale, Messages> = {
             shareLink: 'Share Link',
             sharing: 'Saving...',
             copied: 'Copied',
+            shareReady: 'Link ready',
             shareError: 'Share failed',
             baselineBadge: 'BASE',
             pinBaseline: 'Pin Baseline',
@@ -870,6 +872,7 @@ const MESSAGES: Record<Locale, Messages> = {
             shareLink: 'Bagikan Tautan',
             sharing: 'Menyimpan...',
             copied: 'Tersalin',
+            shareReady: 'Tautan siap',
             shareError: 'Gagal',
             baselineBadge: 'ACUAN',
             pinBaseline: 'Jadikan Acuan',
@@ -1164,6 +1167,7 @@ const MESSAGES: Record<Locale, Messages> = {
             shareLink: 'リンク共有',
             sharing: '保存中...',
             copied: 'コピー済',
+            shareReady: 'リンク作成済',
             shareError: '失敗',
             baselineBadge: '基準',
             pinBaseline: '基準に固定',
@@ -1458,6 +1462,7 @@ const MESSAGES: Record<Locale, Messages> = {
             shareLink: 'مشاركة الرابط',
             sharing: 'جارٍ الحفظ...',
             copied: 'تم النسخ',
+            shareReady: 'الرابط جاهز',
             shareError: 'فشلت المشاركة',
             baselineBadge: 'مرجع',
             pinBaseline: 'تثبيت كمرجع',

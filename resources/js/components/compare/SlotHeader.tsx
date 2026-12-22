@@ -30,7 +30,7 @@ export interface SlotHeaderProps {
     onMoveEnd: () => void;
     onRemove: () => void;
     onSwitchVariant: (variantSlug: string) => void;
-    onHighlight: (active: boolean) => void;
+    onHover: (active: boolean) => void;
 }
 
 export function SlotHeader({
@@ -51,7 +51,7 @@ export function SlotHeader({
     onMoveEnd,
     onRemove,
     onSwitchVariant,
-    onHighlight,
+    onHover,
 }: SlotHeaderProps) {
     const t = getMessages(locale);
     const { slot, slotIndex } = metric;
@@ -68,8 +68,8 @@ export function SlotHeader({
 
     return (
         <div
-            onMouseEnter={() => onHighlight(true)}
-            onMouseLeave={() => onHighlight(false)}
+            onMouseEnter={() => onHover(true)}
+            onMouseLeave={() => onHover(false)}
             className={cn(
                 'flex h-full flex-col gap-2 bg-card p-3 text-start transition-colors',
                 isHighlighted && 'bg-muted/35',
@@ -100,7 +100,7 @@ export function SlotHeader({
                     <button
                         type="button"
                         onClick={onMoveStart}
-                        disabled={isFirst}
+                        disabled={isFirst || isBaseline}
                         aria-label={t.compare.moveStart}
                         title={t.compare.moveStart}
                         className="inline-flex size-5 cursor-pointer items-center justify-center border border-border bg-background text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
@@ -110,7 +110,7 @@ export function SlotHeader({
                     <button
                         type="button"
                         onClick={onMoveEnd}
-                        disabled={isLast}
+                        disabled={isLast || isBaseline}
                         aria-label={t.compare.moveEnd}
                         title={t.compare.moveEnd}
                         className="inline-flex size-5 cursor-pointer items-center justify-center border border-border bg-background text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
