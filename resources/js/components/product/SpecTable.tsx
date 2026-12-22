@@ -181,9 +181,11 @@ export function SpecTable({ locale, specGroups }: SpecTableProps) {
                                                             <Tooltip>
                                                                 <TooltipTrigger
                                                                     render={
-                                                                        <span
+                                                                        <button
+                                                                            type="button"
+                                                                            aria-label={`${badge.code}: ${t.product.provenanceLabels[provKey]}`}
                                                                             className={cn(
-                                                                                'inline-flex cursor-help border px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider uppercase',
+                                                                                'inline-flex cursor-help border px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider uppercase focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-primary',
                                                                                 badge.className,
                                                                             )}
                                                                         />

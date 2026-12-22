@@ -26,7 +26,19 @@ const MARKDOWN_COMPONENTS: Components = {
             {children}
         </h4>
     ),
-    p: ({ children }) => <p className="my-4 text-sm leading-relaxed text-foreground/90 sm:text-[15px]">{children}</p>,
+    p: ({ node, children }) => {
+        const significantChildren = (node?.children ?? []).filter(
+            (child) => !(child.type === 'text' && child.value.trim().length === 0),
+        );
+        const isStandaloneImage =
+            significantChildren.length === 1 &&
+            significantChildren[0].type === 'element' &&
+            significantChildren[0].tagName === 'img';
+        if (isStandaloneImage) {
+            return <>{children}</>;
+        }
+        return <p className="my-4 text-sm leading-relaxed text-foreground/90 sm:text-[15px]">{children}</p>;
+    },
     ul: ({ children }) => (
         <ul className="my-4 list-disc space-y-1.5 ps-6 text-sm leading-relaxed text-foreground/90">{children}</ul>
     ),

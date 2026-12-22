@@ -281,7 +281,7 @@ export function ScoreBreakdown({
                                 const rawScore = groupScores[group.slug];
                                 const score =
                                     typeof rawScore === 'number' && Number.isFinite(rawScore) ? rawScore : null;
-                                const weight = displayedWeights[group.slug] ?? group.scoreWeight;
+                                const weight = displayedWeights[group.slug] ?? 0;
 
                                 return (
                                     <div key={group.id} className="flex flex-col gap-1.5">

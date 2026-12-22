@@ -80,6 +80,7 @@ export function ReviewCards({ locale, reviews }: ReviewCardsProps) {
                                                 src={`https://www.youtube-nocookie.com/embed/${validEmbedId}?autoplay=1&rel=0`}
                                                 title={review.title}
                                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                                referrerPolicy="strict-origin-when-cross-origin"
                                                 allowFullScreen
                                                 className="h-full w-full border-0"
                                             />

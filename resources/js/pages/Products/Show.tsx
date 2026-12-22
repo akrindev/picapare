@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
 import { buildCompareUrl, MAX_COMPARE_ITEMS, useCompareTray } from '@/lib/compare-tray';
-import { formatPrice, formatScore } from '@/lib/currency';
+import { formatMinorAmount, formatPrice, formatScore, resolveVariantPrice } from '@/lib/currency';
 import { getMessages, localePath } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ProductShowPageProps } from '@/types/picapare';
@@ -72,7 +72,17 @@ export default function ProductShow({
         },
     ]);
 
-    const activePriceFormatted = formatPrice(activeVariant, currency, exchangeRates, locale);
+    const resolvedActivePrice = resolveVariantPrice(activeVariant, currency, exchangeRates);
+    const activePriceFormatted = resolvedActivePrice
+        ? formatMinorAmount(resolvedActivePrice.amountMinor, resolvedActivePrice.currency, locale)
+        : '—';
+    const priceCaption = !resolvedActivePrice
+        ? t.common.noPrice
+        : resolvedActivePrice.isRegionalOverride
+          ? t.product.regionalPriceNote
+          : resolvedActivePrice.currency !== 'USD'
+            ? t.product.convertedPriceNote
+            : null;
     const effectiveCompleteness = Math.max(
         0,
         Math.min(
@@ -189,19 +199,17 @@ export default function ProductShow({
                                         <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
                                             {activePriceFormatted}
                                         </span>
-                                        {activeVariant?.price.isRegionalOverride && (
+                                        {resolvedActivePrice?.isRegionalOverride && (
                                             <span className="border border-primary/50 bg-primary/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-primary uppercase">
                                                 {t.common.regionalPrice}
                                             </span>
                                         )}
                                     </div>
-                                    <span className="font-mono text-[10px] text-muted-foreground">
-                                        {activeVariant
-                                            ? activeVariant.price.isRegionalOverride
-                                                ? t.product.regionalPriceNote
-                                                : t.product.convertedPriceNote
-                                            : t.common.noPrice}
-                                    </span>
+                                    {priceCaption && (
+                                        <span className="font-mono text-[10px] text-muted-foreground">
+                                            {priceCaption}
+                                        </span>
+                                    )}
                                 </div>
 
                                 <div className="flex flex-col justify-between gap-2 bg-background p-4 sm:col-span-5">
