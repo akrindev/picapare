@@ -53,6 +53,9 @@ pub fn routes(route: &mut Router) {
             route.patch("/products/{product}/images/{product_image}", admin::images::update_item);
             route.delete("/products/{product}/images/{product_image}", admin::images::destroy);
 
+            route
+                .get("/products/{product}/reviews/search", admin::reviews::search)
+                .middleware(Throttle::per_minute(30).bucket("admin_review_search"));
             route.post("/products/{product}/reviews", admin::reviews::store);
             route.put("/products/{product}/reviews/{product_review}", admin::reviews::update);
             route.patch("/products/{product}/reviews/{product_review}", admin::reviews::update);

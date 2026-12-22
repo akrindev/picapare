@@ -2,6 +2,7 @@ use laravel::config::{Env, Section};
 
 const DEFAULT_FX_API_URL: &str = "https://open.er-api.com/v6/latest/USD";
 const DEFAULT_EPREL_API_BASE: &str = "https://eprel.ec.europa.eu/api";
+const DEFAULT_REVIEW_SEARCH_PROVIDER: &str = "serper";
 
 const DEFAULT_GEO_IP_HEADERS: &[&str] = &["CF-IPCountry", "X-Vercel-IP-Country", "X-Country-Code"];
 
@@ -77,6 +78,18 @@ pub struct Picapare {
 
     #[env("PICAPARE_MCP_RATE_LIMIT_PER_MIN", default = 60)]
     pub mcp_rate_limit_per_min: u32,
+
+    #[env("PICAPARE_REVIEW_SEARCH_PROVIDER", default = DEFAULT_REVIEW_SEARCH_PROVIDER.to_owned())]
+    pub review_search_provider: String,
+
+    #[env("PICAPARE_REVIEW_SEARCH_API_URL")]
+    pub review_search_api_url: Option<String>,
+
+    #[env("PICAPARE_REVIEW_SEARCH_API_KEY")]
+    pub review_search_api_key: Option<String>,
+
+    #[env("PICAPARE_REVIEW_SEARCH_CACHE_HOURS", default = 24)]
+    pub review_search_cache_hours: u64,
 }
 
 #[cfg(test)]
@@ -125,5 +138,9 @@ mod tests {
         assert!(!config.eu_country_codes.contains(&"CH".to_owned()));
         assert_eq!(config.mcp_allowed_origins, ["https://a.test", "https://b.test"]);
         assert_eq!(config.mcp_rate_limit_per_min, 120);
+        assert_eq!(config.review_search_provider, "serper");
+        assert_eq!(config.review_search_api_url, None);
+        assert_eq!(config.review_search_api_key, None);
+        assert_eq!(config.review_search_cache_hours, 24);
     }
 }

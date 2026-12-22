@@ -1,10 +1,26 @@
 use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::Sometimes;
+use serde_json::json;
 
+use crate::actions::review_search::{HttpClient, ReviewSearchConfigError, ReviewSearchQuery, search_reviews};
 use crate::actions::reviews::{ReviewInput, UpdateReviewByIdInput, delete_review, update_review, upsert_review};
+use crate::config::picapare::Picapare;
 use crate::http::handlers::admin::{LocalizedTextInput, clean_opt, error_on_field, products};
-use crate::models::{AdminPolicy, Product, ProductReview};
+use crate::models::{AdminPolicy, Product, ProductReview, ReviewPlatform};
+
+#[laravel::query]
+pub struct SearchReviewsQuery {
+    #[default]
+    #[validate(max_length(200))]
+    pub q: String,
+    pub platform: Option<ReviewPlatform>,
+    #[validate(max_length(16))]
+    pub locale: Option<String>,
+    #[default = 10]
+    #[validate(min_value(1), max_value(25))]
+    pub limit: usize,
+}
 
 #[laravel::input]
 #[validate(authorize(AdminPolicy::manage))]
@@ -40,6 +56,42 @@ pub struct UpdateReviewInput {
     pub locale: Sometimes<Option<String>>,
     pub verdict_summary: Option<LocalizedTextInput>,
     pub sort_order: Option<i32>,
+}
+
+pub async fn search(product: Product, Query(filters): Query<SearchReviewsQuery>) -> laravel::Result<Response> {
+    let query = {
+        let trimmed = filters.q.trim();
+        if trimmed.is_empty() {
+            format!("{} review", product.name)
+        } else {
+            trimmed.to_owned()
+        }
+    };
+
+    let app_config = laravel::config();
+    let config = app_config.section::<Picapare>();
+    let client = HttpClient::new();
+
+    match search_reviews(
+        ReviewSearchQuery {
+            query,
+            platform: filters.platform,
+            locale: clean_opt(filters.locale),
+            limit: filters.limit,
+        },
+        &client,
+        config,
+    )
+    .await
+    {
+        Ok(payload) => Ok(Json(payload).into_response()),
+        Err(err) if err.is::<ReviewSearchConfigError>() => Ok((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "message": err.to_string() })),
+        )
+            .into_response()),
+        Err(err) => Err(err),
+    }
 }
 
 pub async fn store(product: Product, Valid(form): Valid<StoreReviewInput>) -> laravel::Result<Redirect> {

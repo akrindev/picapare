@@ -7,6 +7,7 @@ pub mod ingestion;
 pub mod localization;
 pub mod media;
 pub mod products;
+pub mod review_search;
 pub mod reviews;
 pub mod scoring;
 pub mod variants;
