@@ -351,6 +351,46 @@ export interface SearchResponse {
     categories: CategoryRef[];
 }
 
+export interface CompareCategory {
+    id: number;
+    slug: string;
+    name: string;
+    tagline: string;
+    isComparable: boolean;
+    scoringPresets: ScoringPreset[];
+}
+
+export interface CompareSlot {
+    productId: number;
+    slug: string;
+    name: string;
+    modelCode: string;
+    brand: Brand;
+    primaryImage: ProductImageItem | null;
+    gallery: ProductImageItem[];
+    variants: VariantDetail[];
+    activeVariant: VariantDetail | null;
+    effectiveSpecs: Record<string, unknown>;
+    specProvenance: Record<string, string>;
+    computedScores: ComputedScores;
+    overallScore: number | null;
+    dataCompleteness: number;
+    benchmarks: BenchmarkItem[];
+}
+
+export interface CompareShowPageProps extends SharedProps {
+    category: CompareCategory;
+    specGroups: SpecGroupRow[];
+    scoringPresets: ScoringPreset[];
+    items: CompareSlot[];
+    needsSlotTwo: boolean;
+    capped: boolean;
+    maxItems: number;
+    itemsHash: string | null;
+    shortSlug: string | null;
+    viewsCount: number | null;
+}
+
 export interface CompareTrayItem {
     productSlug: string;
     productId?: number;

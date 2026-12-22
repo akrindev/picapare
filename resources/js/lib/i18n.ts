@@ -251,6 +251,78 @@ export interface Messages {
         compareWithRival: string;
         openCategory: string;
     };
+    compare: {
+        eyebrow: string;
+        title: string;
+        subtitle: string;
+        slotsCount: string;
+        sharedBadge: string;
+        viewsLabel: string;
+        cappedNotice: string;
+        emptyTitle: string;
+        emptyDescription: string;
+        browseCategory: string;
+        needsSlotTwoTitle: string;
+        needsSlotTwoDescription: string;
+        addProduct: string;
+        addModalTitle: string;
+        addModalDescription: string;
+        presetLabel: string;
+        diffOnly: string;
+        autoWinner: string;
+        deltaMode: string;
+        searchSpecPlaceholder: string;
+        expandAll: string;
+        collapseAll: string;
+        shareLink: string;
+        sharing: string;
+        copied: string;
+        shareError: string;
+        baselineBadge: string;
+        pinBaseline: string;
+        unpinBaseline: string;
+        winnerBadge: string;
+        valueBadge: string;
+        moveStart: string;
+        moveEnd: string;
+        removeSlot: string;
+        variantLabel: string;
+        priceRow: string;
+        scoreRow: string;
+        completenessRow: string;
+        quickJump: string;
+        scrollHint: string;
+        keySpecsHeading: string;
+        noMatchingSpecs: string;
+        chartsEyebrow: string;
+        chartsTitle: string;
+        barChartTitle: string;
+        barMetricOverall: string;
+        radarTitle: string;
+        heatmapTitle: string;
+        viewRadar: string;
+        viewHeatmap: string;
+        spotlightRadar: string;
+        spotlightHint: string;
+        autoHeatmapNote: string;
+        radarTooFewAxes: string;
+        scatterTitle: string;
+        axisX: string;
+        axisY: string;
+        axisPrice: string;
+        axisScore: string;
+        valueZone: string;
+        scatterTooFewPoints: string;
+        mobileTwoUp: string;
+        mobileRanking: string;
+        slotALabel: string;
+        slotBLabel: string;
+        lockSlotA: string;
+        unlockSlotA: string;
+        sameAsBaseline: string;
+        baselineRef: string;
+        legendSelectHint: string;
+    };
     blog: {
         eyebrow: string;
         title: string;
@@ -476,6 +548,78 @@ const MESSAGES: Record<Locale, Messages> = {
             compareWithRival: 'Compare vs',
             openCategory: 'View Category',
         },
+        compare: {
+            eyebrow: 'COMPARE MATRIX // SIDE-BY-SIDE',
+            title: 'Compare',
+            subtitle: 'Up to 10 products side-by-side with live preset weighting, adaptive charts, and delta analysis.',
+            slotsCount: 'slots',
+            sharedBadge: 'SHARED',
+            viewsLabel: 'views',
+            cappedNotice: 'Showing the first 10 products. Additional items were trimmed.',
+            emptyTitle: 'Start a comparison matrix',
+            emptyDescription: 'Select 2 to 10 products in this category to inspect specs, scores, and pricing.',
+            browseCategory: 'Browse Category',
+            needsSlotTwoTitle: 'Add one more product',
+            needsSlotTwoDescription: 'Pick at least one rival in this category to unlock charts and delta scoring.',
+            addProduct: 'Add Product',
+            addModalTitle: 'Add Product to Matrix',
+            addModalDescription: 'Search comparable products in this category to add to the comparison.',
+            presetLabel: 'Use Case',
+            diffOnly: 'Diff Only',
+            autoWinner: 'Auto-Winner',
+            deltaMode: 'Delta Mode',
+            searchSpecPlaceholder: 'Filter specs...',
+            expandAll: 'Expand All',
+            collapseAll: 'Collapse All',
+            shareLink: 'Share Link',
+            sharing: 'Saving...',
+            copied: 'Copied',
+            shareError: 'Share failed',
+            baselineBadge: 'BASE',
+            pinBaseline: 'Pin Baseline',
+            unpinBaseline: 'Pinned',
+            winnerBadge: 'BEST',
+            valueBadge: 'VALUE',
+            moveStart: 'Move earlier',
+            moveEnd: 'Move later',
+            removeSlot: 'Remove item',
+            variantLabel: 'Variant',
+            priceRow: 'Active Price',
+            scoreRow: 'Composite Score',
+            completenessRow: 'Data Completeness',
+            quickJump: 'Jump',
+            scrollHint: 'Scroll horizontally to view all slots',
+            keySpecsHeading: 'Summary',
+            noMatchingSpecs: 'No specifications match your current filters.',
+            chartsEyebrow: '01 // VISUAL ANALYSIS',
+            chartsTitle: 'Adaptive Chart Suite',
+            barChartTitle: 'Sorted Score Ranking',
+            barMetricOverall: 'Overall',
+            radarTitle: 'Dimension Radar',
+            heatmapTitle: 'Score Heatmap Matrix',
+            viewRadar: 'Radar',
+            viewHeatmap: 'Heatmap',
+            spotlightRadar: 'Spotlight',
+            spotlightHint: 'Keeps baseline and hovered/selected items at 100%, others at 10%.',
+            autoHeatmapNote: 'Auto-switched to heatmap for 5–10 items.',
+            radarTooFewAxes: 'At least 3 scored groups are required for a radar overlay.',
+            scatterTitle: 'Trade-Off Scatter',
+            axisX: 'X Axis',
+            axisY: 'Y Axis',
+            axisPrice: 'Price',
+            axisScore: 'Overall Score',
+            valueZone: 'VALUE ZONE',
+            scatterTooFewPoints: 'At least 2 items need valid values on both axes.',
+            mobileTwoUp: '2-Up Focus',
+            mobileRanking: 'Ranking Card',
+            slotALabel: 'Slot A',
+            slotBLabel: 'Slot B',
+            lockSlotA: 'Lock Slot A',
+            unlockSlotA: 'Slot A Locked',
+            sameAsBaseline: 'SAME',
+            baselineRef: 'vs baseline',
+            legendSelectHint: 'Click or hover an item to spotlight',
+        },
         blog: {
             eyebrow: 'EDITORIAL // METHODOLOGY & GUIDES',
             title: 'Guides & Analysis',
@@ -699,6 +843,79 @@ const MESSAGES: Record<Locale, Messages> = {
             compareWithRival: 'Bandingkan vs',
             openCategory: 'Lihat Kategori',
         },
+        compare: {
+            eyebrow: 'MATRIKS BANDING // BERDAMPINGAN',
+            title: 'Bandingkan',
+            subtitle:
+                'Hingga 10 produk berdampingan dengan pembobotan preset langsung, grafik adaptif, dan analisis delta.',
+            slotsCount: 'slot',
+            sharedBadge: 'DIBAGIKAN',
+            viewsLabel: 'tayangan',
+            cappedNotice: 'Menampilkan 10 produk pertama. Item tambahan dipangkas.',
+            emptyTitle: 'Mulai matriks perbandingan',
+            emptyDescription: 'Pilih 2 sampai 10 produk di kategori ini untuk meninjau spek, skor, dan harga.',
+            browseCategory: 'Lihat Kategori',
+            needsSlotTwoTitle: 'Tambahkan 1 produk lagi',
+            needsSlotTwoDescription: 'Pilih minimal satu pesaing di kategori ini untuk membuka grafik dan skor delta.',
+            addProduct: 'Tambah Produk',
+            addModalTitle: 'Tambah Produk ke Matriks',
+            addModalDescription: 'Cari produk sebanding di kategori ini untuk ditambahkan ke perbandingan.',
+            presetLabel: 'Preset',
+            diffOnly: 'Hanya Beda',
+            autoWinner: 'Pemenang',
+            deltaMode: 'Mode Delta',
+            searchSpecPlaceholder: 'Filter spek...',
+            expandAll: 'Buka Semua',
+            collapseAll: 'Tutup Semua',
+            shareLink: 'Bagikan Tautan',
+            sharing: 'Menyimpan...',
+            copied: 'Tersalin',
+            shareError: 'Gagal',
+            baselineBadge: 'ACUAN',
+            pinBaseline: 'Jadikan Acuan',
+            unpinBaseline: 'Acuan',
+            winnerBadge: 'TERBAIK',
+            valueBadge: 'VALUE',
+            moveStart: 'Geser awal',
+            moveEnd: 'Geser akhir',
+            removeSlot: 'Hapus item',
+            variantLabel: 'Varian',
+            priceRow: 'Harga Aktif',
+            scoreRow: 'Skor Gabungan',
+            completenessRow: 'Kelengkapan Data',
+            quickJump: 'Lompat',
+            scrollHint: 'Geser horizontal untuk melihat semua slot',
+            keySpecsHeading: 'Ringkasan',
+            noMatchingSpecs: 'Tidak ada spesifikasi sesuai filter saat ini.',
+            chartsEyebrow: '01 // ANALISIS VISUAL',
+            chartsTitle: 'Grafik Adaptif',
+            barChartTitle: 'Peringkat Skor',
+            barMetricOverall: 'Keseluruhan',
+            radarTitle: 'Radar Dimensi',
+            heatmapTitle: 'Matriks Heatmap Skor',
+            viewRadar: 'Radar',
+            viewHeatmap: 'Heatmap',
+            spotlightRadar: 'Sorot',
+            spotlightHint: 'Acuan & item aktif tampil 100%, lainnya 10%.',
+            autoHeatmapNote: 'Otomatis beralih ke heatmap untuk 5–10 item.',
+            radarTooFewAxes: 'Diperlukan minimal 3 kelompok skor untuk grafik radar.',
+            scatterTitle: 'Peta Trade-Off',
+            axisX: 'Sumbu X',
+            axisY: 'Sumbu Y',
+            axisPrice: 'Harga',
+            axisScore: 'Skor Total',
+            valueZone: 'ZONA VALUE',
+            scatterTooFewPoints: 'Minimal 2 produk harus memiliki nilai valid di kedua sumbu.',
+            mobileTwoUp: 'Fokus 2',
+            mobileRanking: 'Kartu Peringkat',
+            slotALabel: 'Slot A',
+            slotBLabel: 'Slot B',
+            lockSlotA: 'Kunci Slot A',
+            unlockSlotA: 'Slot A Dikunci',
+            sameAsBaseline: 'SAMA',
+            baselineRef: 'vs acuan',
+            legendSelectHint: 'Klik atau arahkan ke item untuk menyorot',
+        },
         blog: {
             eyebrow: 'EDITORIAL // METODOLOGI & PANDUAN',
             title: 'Panduan & Analisis',
@@ -921,6 +1138,78 @@ const MESSAGES: Record<Locale, Messages> = {
             compareWithRival: '比較:',
             openCategory: 'カテゴリを見る',
         },
+        compare: {
+            eyebrow: '比較マトリクス // 横並び分析',
+            title: '比較',
+            subtitle: '最大10製品を横並びで比較。プリセット重み付け・適応チャート・基準差分を即座に計算。',
+            slotsCount: '件',
+            sharedBadge: '共有リンク',
+            viewsLabel: '閲覧',
+            cappedNotice: '先頭10製品のみ表示しています。超過分は除外されました。',
+            emptyTitle: '比較マトリクスを作成',
+            emptyDescription: 'このカテゴリから2〜10製品を選んで仕様・スコア・価格を比較しましょう。',
+            browseCategory: 'カテゴリを見る',
+            needsSlotTwoTitle: 'もう1製品を追加',
+            needsSlotTwoDescription: 'チャートと差分比較を有効にするため、同カテゴリの製品を追加してください。',
+            addProduct: '製品を追加',
+            addModalTitle: '比較表に製品を追加',
+            addModalDescription: 'このカテゴリの製品を検索してマトリクスに追加します。',
+            presetLabel: '用途',
+            diffOnly: '差分のみ',
+            autoWinner: '勝者強調',
+            deltaMode: '差分表示',
+            searchSpecPlaceholder: '仕様を検索...',
+            expandAll: 'すべて展開',
+            collapseAll: 'すべて折畳',
+            shareLink: 'リンク共有',
+            sharing: '保存中...',
+            copied: 'コピー済',
+            shareError: '失敗',
+            baselineBadge: '基準',
+            pinBaseline: '基準に固定',
+            unpinBaseline: '固定中',
+            winnerBadge: '最良',
+            valueBadge: 'コスパ',
+            moveStart: '前へ移動',
+            moveEnd: '後へ移動',
+            removeSlot: '削除',
+            variantLabel: '構成',
+            priceRow: '表示価格',
+            scoreRow: '総合スコア',
+            completenessRow: 'データ充実度',
+            quickJump: '移動',
+            scrollHint: '横スクロールで全スロットを表示',
+            keySpecsHeading: 'サマリー',
+            noMatchingSpecs: '条件に一致する仕様項目がありません。',
+            chartsEyebrow: '01 // ビジュアル分析',
+            chartsTitle: '適応型チャート',
+            barChartTitle: 'スコア順位',
+            barMetricOverall: '総合',
+            radarTitle: '部門レーダー',
+            heatmapTitle: 'スコアヒートマップ',
+            viewRadar: 'レーダー',
+            viewHeatmap: 'ヒートマップ',
+            spotlightRadar: 'スポットライト',
+            spotlightHint: '基準と選択中の項目を100%、その他を10%で表示。',
+            autoHeatmapNote: '5〜10製品のためヒートマップへ自動切替。',
+            radarTooFewAxes: 'レーダー表示には3つ以上のスコア部門が必要です。',
+            scatterTitle: 'トレードオフ散布図',
+            axisX: 'X軸',
+            axisY: 'Y軸',
+            axisPrice: '価格',
+            axisScore: '総合スコア',
+            valueZone: 'コスパ帯',
+            scatterTooFewPoints: '両軸に有効値がある製品が2件以上必要です。',
+            mobileTwoUp: '2製品集中',
+            mobileRanking: '順位カード',
+            slotALabel: '枠 A',
+            slotBLabel: '枠 B',
+            lockSlotA: '枠Aを固定',
+            unlockSlotA: '枠A固定中',
+            sameAsBaseline: '同一',
+            baselineRef: '基準比',
+            legendSelectHint: 'クリックまたはホバーで強調表示',
+        },
         blog: {
             eyebrow: '編集部 // 評価手法・ガイド',
             title: 'ガイドと解説',
@@ -1142,6 +1431,78 @@ const MESSAGES: Record<Locale, Messages> = {
             rivalsEmpty: 'لا توجد منتجات منافسة في هذه الفئة بعد.',
             compareWithRival: 'قارن مع',
             openCategory: 'عرض الفئة',
+        },
+        compare: {
+            eyebrow: 'مصفوفة المقارنة // جنبًا إلى جنب',
+            title: 'مقارنة',
+            subtitle: 'قارن حتى 10 منتجات جنبًا إلى جنب مع أوزان الاستخدام الفورية والرسوم التكيفية وفروقات المرجع.',
+            slotsCount: 'عناصر',
+            sharedBadge: 'مشتركة',
+            viewsLabel: 'مشاهدة',
+            cappedNotice: 'يُعرض أول 10 منتجات فقط؛ تم استبعاد العناصر الزائدة.',
+            emptyTitle: 'ابدأ مصفوفة مقارنة',
+            emptyDescription: 'اختر من 2 إلى 10 منتجات في هذه الفئة لاستعراض المواصفات والتقييمات والأسعار.',
+            browseCategory: 'تصفّح الفئة',
+            needsSlotTwoTitle: 'أضف منتجًا ثانيًا',
+            needsSlotTwoDescription: 'اختر منافسًا واحدًا على الأقل في هذه الفئة لتفعيل الرسوم ومقارنة الفروقات.',
+            addProduct: 'إضافة منتج',
+            addModalTitle: 'إضافة منتج إلى المصفوفة',
+            addModalDescription: 'ابحث عن منتجات قابلة للمقارنة في هذه الفئة لإضافتها فورًا.',
+            presetLabel: 'الاستخدام',
+            diffOnly: 'الفروقات فقط',
+            autoWinner: 'الأفضل تلقائيًا',
+            deltaMode: 'وضع الفرق',
+            searchSpecPlaceholder: 'ابحث في المواصفات...',
+            expandAll: 'توسيع الكل',
+            collapseAll: 'طي الكل',
+            shareLink: 'مشاركة الرابط',
+            sharing: 'جارٍ الحفظ...',
+            copied: 'تم النسخ',
+            shareError: 'فشلت المشاركة',
+            baselineBadge: 'مرجع',
+            pinBaseline: 'تثبيت كمرجع',
+            unpinBaseline: 'مثبّت',
+            winnerBadge: 'الأفضل',
+            valueBadge: 'القيمة',
+            moveStart: 'تقديم',
+            moveEnd: 'تأخير',
+            removeSlot: 'إزالة العنصر',
+            variantLabel: 'الإصدار',
+            priceRow: 'السعر النشط',
+            scoreRow: 'التقييم الإجمالي',
+            completenessRow: 'اكتمال البيانات',
+            quickJump: 'انتقال',
+            scrollHint: 'مرّر أفقيًا لاستعراض جميع العناصر',
+            keySpecsHeading: 'ملخص',
+            noMatchingSpecs: 'لا توجد مواصفات تطابق البحث أو التصفية الحالية.',
+            chartsEyebrow: '01 // التحليل البصري',
+            chartsTitle: 'مجموعة الرسوم التكيفية',
+            barChartTitle: 'ترتيب التقييمات',
+            barMetricOverall: 'الإجمالي',
+            radarTitle: 'رادار المحاور',
+            heatmapTitle: 'خريطة حرارة التقييم',
+            viewRadar: 'رادار',
+            viewHeatmap: 'خريطة حرارة',
+            spotlightRadar: 'تسليط الضوء',
+            spotlightHint: 'يعرض المرجع والعنصر المحدد بنسبة 100% والبقية بنسبة 10%.',
+            autoHeatmapNote: 'تم التحويل تلقائيًا إلى خريطة الحرارة لوجود 5–10 عناصر.',
+            radarTooFewAxes: 'يتطلب الرادار 3 محاور مقيّمة على الأقل.',
+            scatterTitle: 'مخطط المفاضلة',
+            axisX: 'المحور X',
+            axisY: 'المحور Y',
+            axisPrice: 'السعر',
+            axisScore: 'التقييم الإجمالي',
+            valueZone: 'منطقة القيمة',
+            scatterTooFewPoints: 'يتطلب المخطط عنصرين على الأقل بقيم صالحة في كلا المحورين.',
+            mobileTwoUp: 'تركيز 2',
+            mobileRanking: 'بطاقات الترتيب',
+            slotALabel: 'الخيار A',
+            slotBLabel: 'الخيار B',
+            lockSlotA: 'قفل الخيار A',
+            unlockSlotA: 'الخيار A مقفل',
+            sameAsBaseline: 'مطابق',
+            baselineRef: 'مقابل المرجع',
+            legendSelectHint: 'انقر أو مرّر المؤشر لتسليط الضوء',
         },
         blog: {
             eyebrow: 'التحرير // المنهجية والأدلة',

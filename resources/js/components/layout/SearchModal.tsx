@@ -7,15 +7,27 @@ import { Input } from '@/components/ui/input';
 import { ProductImage } from '@/components/ui/product-image';
 import { formatPrice, formatScore } from '@/lib/currency';
 import { getMessages, localePath } from '@/lib/i18n';
-import type { SearchResponse, SharedProps } from '@/types/picapare';
+import type { ProductSummary, SearchResponse, SharedProps } from '@/types/picapare';
 
 export interface SearchModalProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     categorySlug?: string;
+    onSelectProduct?: (product: ProductSummary) => void;
+    excludeProductSlugs?: string[];
+    titleOverride?: string;
+    descriptionOverride?: string;
 }
 
-export function SearchModal({ open, onOpenChange, categorySlug }: SearchModalProps) {
+export function SearchModal({
+    open,
+    onOpenChange,
+    categorySlug,
+    onSelectProduct,
+    excludeProductSlugs,
+    titleOverride,
+    descriptionOverride,
+}: SearchModalProps) {
     const { locale, currency, exchangeRates } = usePage<SharedProps>().props;
     const t = getMessages(locale);
 
@@ -65,14 +77,25 @@ export function SearchModal({ open, onOpenChange, categorySlug }: SearchModalPro
         };
     }, [open, query, categorySlug]);
 
+    const filteredProducts = excludeProductSlugs?.length
+        ? results.products.filter((product) => !excludeProductSlugs.includes(product.slug))
+        : results.products;
+
+    const showCategories = !onSelectProduct && results.categories.length > 0;
+
     const handleSubmit = (event: React.FormEvent) => {
         event.preventDefault();
-        const firstProduct = results.products[0];
+        const firstProduct = filteredProducts[0];
         if (firstProduct) {
             onOpenChange(false);
-            router.visit(localePath(locale, `p/${firstProduct.slug}`));
+            if (onSelectProduct) {
+                onSelectProduct(firstProduct);
+            } else {
+                router.visit(localePath(locale, `p/${firstProduct.slug}`));
+            }
             return;
         }
+        if (onSelectProduct) return;
         const firstCategory = results.categories[0];
         if (firstCategory) {
             onOpenChange(false);
@@ -80,7 +103,7 @@ export function SearchModal({ open, onOpenChange, categorySlug }: SearchModalPro
         }
     };
 
-    const hasResults = results.products.length > 0 || results.categories.length > 0;
+    const hasResults = filteredProducts.length > 0 || showCategories;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -90,10 +113,10 @@ export function SearchModal({ open, onOpenChange, categorySlug }: SearchModalPro
             >
                 <DialogHeader className="border-b border-border px-4 pt-4 pb-3 pe-12 text-start">
                     <DialogTitle className="font-mono text-xs font-semibold tracking-[0.14em] uppercase">
-                        {t.searchModal.title}
+                        {titleOverride ?? t.searchModal.title}
                     </DialogTitle>
                     <DialogDescription className="text-xs text-muted-foreground">
-                        {t.searchModal.description}
+                        {descriptionOverride ?? t.searchModal.description}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -125,7 +148,7 @@ export function SearchModal({ open, onOpenChange, categorySlug }: SearchModalPro
 
                     {!loading && hasResults && (
                         <div className="flex flex-col gap-5">
-                            {results.categories.length > 0 && (
+                            {showCategories && (
                                 <section className="flex flex-col gap-2">
                                     <h3 className="font-mono text-[10px] tracking-[0.16em] text-muted-foreground uppercase">
                                         {t.searchModal.categoriesHeading}
@@ -156,61 +179,114 @@ export function SearchModal({ open, onOpenChange, categorySlug }: SearchModalPro
                                 </section>
                             )}
 
-                            {results.products.length > 0 && (
+                            {filteredProducts.length > 0 && (
                                 <section className="flex flex-col gap-2">
                                     <h3 className="font-mono text-[10px] tracking-[0.16em] text-muted-foreground uppercase">
                                         {t.searchModal.productsHeading}
                                     </h3>
                                     <div className="flex flex-col divide-y divide-border border border-border">
-                                        {results.products.map((product) => (
-                                            <Link
-                                                key={product.id}
-                                                href={localePath(locale, `p/${product.slug}`)}
-                                                onClick={() => onOpenChange(false)}
-                                                className="group flex items-center gap-3 bg-background p-2.5 text-start transition-colors hover:bg-muted/60"
-                                            >
-                                                <ProductImage
-                                                    src={product.primaryImage?.url}
-                                                    alt={product.name}
-                                                    categorySlug={product.category.slug}
-                                                    className="size-12 shrink-0 border border-border"
-                                                />
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                                            {product.brand.name}
-                                                        </span>
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="h-4 rounded-none px-1.5 font-mono text-[9px] uppercase"
-                                                        >
-                                                            {product.category.name}
-                                                        </Badge>
+                                        {filteredProducts.map((product) =>
+                                            onSelectProduct ? (
+                                                <button
+                                                    key={product.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        onOpenChange(false);
+                                                        onSelectProduct(product);
+                                                    }}
+                                                    className="group flex w-full cursor-pointer items-center gap-3 bg-background p-2.5 text-start transition-colors hover:bg-muted/60"
+                                                >
+                                                    <ProductImage
+                                                        src={product.primaryImage?.url}
+                                                        alt={product.name}
+                                                        categorySlug={product.category.slug}
+                                                        className="size-12 shrink-0 border border-border"
+                                                    />
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
+                                                                {product.brand.name}
+                                                            </span>
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="h-4 rounded-none px-1.5 font-mono text-[9px] uppercase"
+                                                            >
+                                                                {product.category.name}
+                                                            </Badge>
+                                                        </div>
+                                                        <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
+                                                            {product.name}
+                                                        </p>
+                                                        <p className="truncate font-mono text-[10px] text-muted-foreground">
+                                                            {product.modelCode}
+                                                        </p>
                                                     </div>
-                                                    <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
-                                                        {product.name}
-                                                    </p>
-                                                    <p className="truncate font-mono text-[10px] text-muted-foreground">
-                                                        {product.modelCode}
-                                                    </p>
-                                                </div>
-                                                <div className="flex shrink-0 flex-col items-end gap-0.5 text-end font-mono">
-                                                    <span className="text-xs font-semibold text-foreground tabular-nums">
-                                                        {formatPrice(
-                                                            product.defaultVariant,
-                                                            currency,
-                                                            exchangeRates,
-                                                            locale,
-                                                        )}
-                                                    </span>
-                                                    {product.overallScore !== null && (
-                                                        <span className="text-[10px] text-primary tabular-nums">
-                                                            {t.common.score} {formatScore(product.overallScore)}
+                                                    <div className="flex shrink-0 flex-col items-end gap-0.5 text-end font-mono">
+                                                        <span className="text-xs font-semibold text-foreground tabular-nums">
+                                                            {formatPrice(
+                                                                product.defaultVariant,
+                                                                currency,
+                                                                exchangeRates,
+                                                                locale,
+                                                            )}
                                                         </span>
-                                                    )}
-                                                </div>
-                                            </Link>
-                                        ))}
+                                                        {product.overallScore !== null && (
+                                                            <span className="text-[10px] text-primary tabular-nums">
+                                                                {t.common.score} {formatScore(product.overallScore)}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </button>
+                                            ) : (
+                                                <Link
+                                                    key={product.id}
+                                                    href={localePath(locale, `p/${product.slug}`)}
+                                                    onClick={() => onOpenChange(false)}
+                                                    className="group flex items-center gap-3 bg-background p-2.5 text-start transition-colors hover:bg-muted/60"
+                                                >
+                                                    <ProductImage
+                                                        src={product.primaryImage?.url}
+                                                        alt={product.name}
+                                                        categorySlug={product.category.slug}
+                                                        className="size-12 shrink-0 border border-border"
+                                                    />
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
+                                                                {product.brand.name}
+                                                            </span>
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="h-4 rounded-none px-1.5 font-mono text-[9px] uppercase"
+                                                            >
+                                                                {product.category.name}
+                                                            </Badge>
+                                                        </div>
+                                                        <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
+                                                            {product.name}
+                                                        </p>
+                                                        <p className="truncate font-mono text-[10px] text-muted-foreground">
+                                                            {product.modelCode}
+                                                        </p>
+                                                    </div>
+                                                    <div className="flex shrink-0 flex-col items-end gap-0.5 text-end font-mono">
+                                                        <span className="text-xs font-semibold text-foreground tabular-nums">
+                                                            {formatPrice(
+                                                                product.defaultVariant,
+                                                                currency,
+                                                                exchangeRates,
+                                                                locale,
+                                                            )}
+                                                        </span>
+                                                        {product.overallScore !== null && (
+                                                            <span className="text-[10px] text-primary tabular-nums">
+                                                                {t.common.score} {formatScore(product.overallScore)}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </Link>
+                                            ),
+                                        )}
                                     </div>
                                 </section>
                             )}

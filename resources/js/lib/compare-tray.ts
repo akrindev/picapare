@@ -178,6 +178,21 @@ export function useCompareTray() {
         [updateTrays],
     );
 
+    const replaceCategory = useCallback(
+        (categorySlug: string, items: CompareTrayItem[]) => {
+            updateTrays((prev) => {
+                const nextItems = items.slice(0, MAX_COMPARE_ITEMS);
+                if (nextItems.length === 0) {
+                    const copy = { ...prev };
+                    delete copy[categorySlug];
+                    return copy;
+                }
+                return { ...prev, [categorySlug]: nextItems };
+            });
+        },
+        [updateTrays],
+    );
+
     const activeCategories = useMemo(
         () => Object.keys(trays).filter((slug) => (trays[slug]?.length ?? 0) > 0),
         [trays],
@@ -196,6 +211,7 @@ export function useCompareTray() {
         toggleItem,
         reorderItems,
         clearCategory,
+        replaceCategory,
         buildCompareUrl: (locale: Locale, categorySlug: string) =>
             buildCompareUrl(locale, categorySlug, trays[categorySlug] ?? []),
     };
