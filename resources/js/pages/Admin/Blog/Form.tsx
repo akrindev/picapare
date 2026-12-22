@@ -172,8 +172,17 @@ export default function AdminBlogForm({
 
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
-        setProcessing(true);
         setErrors({});
+
+        if (isEdit && coverFile) {
+            setErrors({
+                cover_file:
+                    'Click "Upload Now" to upload the selected cover file (or clear the file input) before saving post changes.',
+            });
+            return;
+        }
+
+        setProcessing(true);
 
         const parsedReadTime = readingTimeMin.trim() ? Math.max(1, Math.trunc(Number(readingTimeMin))) : null;
 
@@ -237,7 +246,12 @@ export default function AdminBlogForm({
         }
     };
 
-    const previewSrc = post?.coverPreviewUrl ?? (coverImageUrl.startsWith('http') ? coverImageUrl : null);
+    const trimmedCoverUrl = coverImageUrl.trim();
+    const previewSrc = trimmedCoverUrl
+        ? trimmedCoverUrl.startsWith('http')
+            ? trimmedCoverUrl
+            : (post?.coverPreviewUrl ?? null)
+        : null;
     const pageTitle = isEdit ? `Edit Post: ${post.slug}` : 'Create Blog Post';
 
     return (

@@ -60,7 +60,7 @@ pub struct UpdateVariantInput {
     pub spec_overrides: Option<Value>,
     pub sort_order: Option<i32>,
     #[serde(default)]
-    pub regional_prices: Vec<RegionalPriceFormInput>,
+    pub regional_prices: Sometimes<Vec<RegionalPriceFormInput>>,
 }
 
 pub async fn store(product: Product, Valid(form): Valid<StoreVariantInput>) -> laravel::Result<Redirect> {
@@ -111,6 +111,11 @@ pub async fn update(
         Sometimes::Present(value) => Some(clean_opt(value)),
     };
 
+    let regional_prices = match form.regional_prices {
+        Sometimes::Missing => None,
+        Sometimes::Present(prices) => Some(map_regional_prices(prices)),
+    };
+
     update_variant_by_id(
         &product,
         variant.id,
@@ -123,7 +128,7 @@ pub async fn update(
             base_price_usd_cents: form.base_price_usd_cents,
             spec_overrides,
             sort_order: form.sort_order,
-            regional_prices: map_regional_prices(form.regional_prices),
+            regional_prices,
         },
     )
     .await

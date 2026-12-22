@@ -298,12 +298,16 @@ export function ProductReviewsSection({
                     </div>
                 )}
 
-                {errors.url && !formOpen && (
+                {!formOpen && Object.keys(errors).length > 0 && (
                     <div
                         role="alert"
-                        className="border border-destructive/40 bg-destructive/10 px-4 py-2 font-mono text-xs text-destructive"
+                        className="space-y-1 border border-destructive/40 bg-destructive/10 px-4 py-2 font-mono text-xs text-destructive"
                     >
-                        {errors.url}
+                        {Object.entries(errors).map(([field, message]) => (
+                            <p key={field}>
+                                {field}: {message}
+                            </p>
+                        ))}
                     </div>
                 )}
 

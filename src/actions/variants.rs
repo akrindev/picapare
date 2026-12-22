@@ -47,7 +47,7 @@ pub struct UpdateVariantByIdInput {
     pub base_price_usd_cents: Option<i64>,
     pub spec_overrides: Option<Value>,
     pub sort_order: Option<i32>,
-    pub regional_prices: Vec<VariantRegionalPriceInput>,
+    pub regional_prices: Option<Vec<VariantRegionalPriceInput>>,
 }
 
 pub fn effective_specs(base_specs: &Value, overrides: &Value) -> Value {
@@ -136,7 +136,7 @@ pub async fn upsert_variant(product: &Product, input: VariantInput) -> laravel::
             .await?
         };
 
-        upsert_regional_prices(variant.id, input.regional_prices).await?;
+        upsert_regional_prices(variant.id, input.regional_prices, false).await?;
 
         Ok(variant)
     })
@@ -246,14 +246,33 @@ pub async fn update_variant_by_id(
         })
         .await?;
 
-        upsert_regional_prices(variant.id, input.regional_prices).await?;
+        if let Some(regional_prices) = input.regional_prices {
+            upsert_regional_prices(variant.id, regional_prices, true).await?;
+        }
 
         Ok(variant)
     })
     .await
 }
 
-async fn upsert_regional_prices(variant_id: u64, prices: Vec<VariantRegionalPriceInput>) -> laravel::Result<()> {
+async fn upsert_regional_prices(
+    variant_id: u64,
+    prices: Vec<VariantRegionalPriceInput>,
+    replace_missing: bool,
+) -> laravel::Result<()> {
+    if replace_missing {
+        let kept_currencies: Vec<Currency> = prices.iter().map(|price| price.currency).collect();
+        let existing_rows = VariantRegionalPrice::query()
+            .filter(VariantRegionalPrice::variant_id.eq(variant_id))
+            .get()
+            .await?;
+        for row in existing_rows {
+            if !kept_currencies.contains(&row.currency) {
+                row.delete().await?;
+            }
+        }
+    }
+
     let now = laravel::now();
     for price in prices {
         if price.amount_minor < 0 {

@@ -328,7 +328,8 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
             "is_default": true,
             "base_price_usd_cents": 104900,
             "regional_prices": [
-                { "currency": "IDR", "amount_minor": 16999000, "source": "manual" }
+                { "currency": "IDR", "amount_minor": 16999000, "source": "manual" },
+                { "currency": "EUR", "amount_minor": 99900, "source": "manual" }
             ]
         }))
         .await
@@ -336,6 +337,57 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     assert_eq!(
         ProductVariant::find_or_fail(variant.id).await?.label,
         "256GB Obsidian Edition"
+    );
+    assert_eq!(
+        VariantRegionalPrice::query()
+            .filter(VariantRegionalPrice::variant_id.eq(variant.id))
+            .count()
+            .await?,
+        2
+    );
+
+    // Removing a currency from regional_prices deletes it; omitting regional_prices keeps remaining rows.
+    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+        .acting_as(&admin)
+        .json(json!({
+            "regional_prices": [
+                { "currency": "IDR", "amount_minor": 16999000, "source": "manual" }
+            ]
+        }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        VariantRegionalPrice::query()
+            .filter(VariantRegionalPrice::variant_id.eq(variant.id))
+            .count()
+            .await?,
+        1
+    );
+
+    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+        .acting_as(&admin)
+        .json(json!({ "label": "256GB Obsidian Final" }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        VariantRegionalPrice::query()
+            .filter(VariantRegionalPrice::variant_id.eq(variant.id))
+            .count()
+            .await?,
+        1
+    );
+
+    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+        .acting_as(&admin)
+        .json(json!({ "regional_prices": [] }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        VariantRegionalPrice::query()
+            .filter(VariantRegionalPrice::variant_id.eq(variant.id))
+            .count()
+            .await?,
+        0
     );
 
     // Failed variant update rolls back slug rename atomically.
