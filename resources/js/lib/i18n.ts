@@ -1,0 +1,729 @@
+import type { Currency, Direction, Locale, LocalizedText } from '@/types/picapare';
+
+export const SUPPORTED_LOCALES: readonly Locale[] = ['id', 'en', 'ja', 'ar'] as const;
+export const SUPPORTED_CURRENCIES: readonly Currency[] = ['IDR', 'EUR', 'USD', 'JPY', 'SAR', 'AED'] as const;
+
+export interface LocaleMeta {
+    code: Locale;
+    shortLabel: string;
+    nativeLabel: string;
+    dir: Direction;
+    intl: string;
+}
+
+export const LOCALE_META: Record<Locale, LocaleMeta> = {
+    id: { code: 'id', shortLabel: 'ID', nativeLabel: 'Bahasa Indonesia', dir: 'ltr', intl: 'id-ID' },
+    en: { code: 'en', shortLabel: 'EN', nativeLabel: 'English', dir: 'ltr', intl: 'en-US' },
+    ja: { code: 'ja', shortLabel: 'JA', nativeLabel: '日本語', dir: 'ltr', intl: 'ja-JP' },
+    ar: { code: 'ar', shortLabel: 'AR', nativeLabel: 'العربية', dir: 'rtl', intl: 'ar-u-nu-latn' },
+};
+
+export interface CurrencyMeta {
+    code: Currency;
+    symbol: string;
+    decimals: 0 | 2;
+    label: string;
+}
+
+export const CURRENCY_META: Record<Currency, CurrencyMeta> = {
+    IDR: { code: 'IDR', symbol: 'Rp', decimals: 0, label: 'Indonesian Rupiah' },
+    EUR: { code: 'EUR', symbol: '€', decimals: 2, label: 'Euro' },
+    USD: { code: 'USD', symbol: '$', decimals: 2, label: 'US Dollar' },
+    JPY: { code: 'JPY', symbol: '¥', decimals: 0, label: 'Japanese Yen' },
+    SAR: { code: 'SAR', symbol: 'SAR', decimals: 2, label: 'Saudi Riyal' },
+    AED: { code: 'AED', symbol: 'AED', decimals: 2, label: 'UAE Dirham' },
+};
+
+export function resolveLocalized(text: LocalizedText | string | null | undefined, locale: Locale): string {
+    if (!text) return '';
+    if (typeof text === 'string') return text;
+
+    const order: Locale[] = [locale, 'en', 'id', 'ja', 'ar'];
+    for (const candidate of order) {
+        const value = text[candidate];
+        if (typeof value === 'string' && value.trim().length > 0) {
+            return value;
+        }
+    }
+    return '';
+}
+
+export function localePath(locale: Locale, path = ''): string {
+    const clean = path.replace(/^\/+/, '');
+    return clean ? `/${locale}/${clean}` : `/${locale}`;
+}
+
+export interface Messages {
+    common: {
+        brandTagline: string;
+        compare: string;
+        blog: string;
+        admin: string;
+        search: string;
+        searchPlaceholder: string;
+        searchShortcut: string;
+        language: string;
+        currency: string;
+        toggleTheme: string;
+        menu: string;
+        close: string;
+        previous: string;
+        next: string;
+        clear: string;
+        apply: string;
+        reset: string;
+        score: string;
+        completeness: string;
+        variants: string;
+        regionalPrice: string;
+        addToCompare: string;
+        inCompare: string;
+        compareFull: string;
+        viewSpecs: string;
+        openComparison: string;
+        minRead: string;
+        noPrice: string;
+        results: string;
+        categories: string;
+        products: string;
+        yes: string;
+        no: string;
+        any: string;
+        min: string;
+        max: string;
+    };
+    searchModal: {
+        title: string;
+        description: string;
+        emptyPrompt: string;
+        noResults: string;
+        searching: string;
+        categoriesHeading: string;
+        productsHeading: string;
+    };
+    compareDock: {
+        trayLabel: string;
+        compareNow: string;
+        clearTray: string;
+        removeItem: string;
+        moveEarlier: string;
+        moveLater: string;
+        addMoreHint: string;
+        otherTrays: string;
+        openTray: string;
+        collapseTray: string;
+        maxReached: string;
+    };
+    footer: {
+        readoutLocale: string;
+        readoutCurrency: string;
+        readoutFxSync: string;
+        fxUnavailable: string;
+        colCategories: string;
+        colNavigation: string;
+        colSystem: string;
+        home: string;
+        editorial: string;
+        adminConsole: string;
+        blueprintNote: string;
+        rights: string;
+    };
+    home: {
+        eyebrow: string;
+        heroTitleStart: string;
+        heroTitleAccent: string;
+        heroTitleEnd: string;
+        heroSubtitle: string;
+        primaryCta: string;
+        secondaryCta: string;
+        metricCategories: string;
+        metricLocales: string;
+        metricCurrencies: string;
+        metricMaxSlots: string;
+        categoriesEyebrow: string;
+        categoriesTitle: string;
+        hubBadge: string;
+        leafBadge: string;
+        subCategoriesCount: string;
+        featuredEyebrow: string;
+        featuredTitle: string;
+        featuredEmpty: string;
+        latestProductsEyebrow: string;
+        latestProductsTitle: string;
+        latestProductsEmpty: string;
+        latestPostsEyebrow: string;
+        latestPostsTitle: string;
+        latestPostsEmpty: string;
+        readAllPosts: string;
+    };
+    category: {
+        homeBreadcrumb: string;
+        hubEyebrow: string;
+        leafEyebrow: string;
+        subCategoriesTitle: string;
+        subCategoriesEmpty: string;
+        productsCount: string;
+        filtersTitle: string;
+        openFilters: string;
+        activeFilters: string;
+        searchInCategory: string;
+        brandsLabel: string;
+        sortLabel: string;
+        sortOptions: {
+            newest: string;
+            score_desc: string;
+            price_asc: string;
+            price_desc: string;
+            completeness_desc: string;
+            name_asc: string;
+        };
+        emptyTitle: string;
+        emptyDescription: string;
+        featuredTitle: string;
+        guidesTitle: string;
+        openMatrix: string;
+        noPresets: string;
+        scoringPresetsLabel: string;
+    };
+}
+
+const MESSAGES: Record<Locale, Messages> = {
+    en: {
+        common: {
+            brandTagline: 'Specification & Comparison Index',
+            compare: 'Compare',
+            blog: 'Guides',
+            admin: 'Admin',
+            search: 'Search',
+            searchPlaceholder: 'Search products, model codes, or categories...',
+            searchShortcut: '⌘K',
+            language: 'Language',
+            currency: 'Currency',
+            toggleTheme: 'Toggle color theme',
+            menu: 'Menu',
+            close: 'Close',
+            previous: 'Prev',
+            next: 'Next',
+            clear: 'Clear',
+            apply: 'Apply',
+            reset: 'Reset all',
+            score: 'Score',
+            completeness: 'Data',
+            variants: 'Variants',
+            regionalPrice: 'REGIONAL',
+            addToCompare: '+ Compare',
+            inCompare: 'Added',
+            compareFull: 'Tray full (10/10)',
+            viewSpecs: 'Specs',
+            openComparison: 'Open matrix',
+            minRead: 'min read',
+            noPrice: 'TBD',
+            results: 'results',
+            categories: 'Categories',
+            products: 'Products',
+            yes: 'Yes',
+            no: 'No',
+            any: 'Any',
+            min: 'Min',
+            max: 'Max',
+        },
+        searchModal: {
+            title: 'Index Search',
+            description: 'Jump directly to a comparable product or category leaf.',
+            emptyPrompt: 'Type a product name, model code, or category slug.',
+            noResults: 'No matching products or categories found.',
+            searching: 'Querying index...',
+            categoriesHeading: 'Categories',
+            productsHeading: 'Products',
+        },
+        compareDock: {
+            trayLabel: 'Compare Tray',
+            compareNow: 'Compare',
+            clearTray: 'Clear',
+            removeItem: 'Remove',
+            moveEarlier: 'Move earlier',
+            moveLater: 'Move later',
+            addMoreHint: 'Select 1 more item to run a matrix.',
+            otherTrays: 'Other trays',
+            openTray: 'Expand',
+            collapseTray: 'Collapse',
+            maxReached: 'Maximum 10 items per category.',
+        },
+        footer: {
+            readoutLocale: 'LOCALE',
+            readoutCurrency: 'FX BASE',
+            readoutFxSync: 'FX SYNC',
+            fxUnavailable: 'LOCAL CACHE',
+            colCategories: 'Index Categories',
+            colNavigation: 'Navigation',
+            colSystem: 'System',
+            home: 'Overview',
+            editorial: 'Editorial Guides',
+            adminConsole: 'Admin Console',
+            blueprintNote: 'Multi-variant hardware & appliance spec ledger. Zero marketing bias.',
+            rights: 'PICAPARE INDEX',
+        },
+        home: {
+            eyebrow: 'INDEX // MULTI-CATEGORY HARDWARE & APPLIANCES',
+            heroTitleStart: 'Compare specs with ',
+            heroTitleAccent: 'precision',
+            heroTitleEnd: ', never guesswork.',
+            heroSubtitle:
+                'Normalized 0–100 scoring, variant-level pricing across 6 currencies, and side-by-side matrices supporting up to 10 products.',
+            primaryCta: 'Browse Categories',
+            secondaryCta: 'Search Index',
+            metricCategories: 'Leaf & Hub Nodes',
+            metricLocales: 'UI Languages',
+            metricCurrencies: 'FX Currencies',
+            metricMaxSlots: 'Max Compare Slots',
+            categoriesEyebrow: '01 // TAXONOMY',
+            categoriesTitle: 'Explore Category Index',
+            hubBadge: 'HUB',
+            leafBadge: 'COMPARE',
+            subCategoriesCount: 'sub-categories',
+            featuredEyebrow: '02 // CURATED MATRICES',
+            featuredTitle: 'Featured Comparisons',
+            featuredEmpty: 'No featured comparisons published yet.',
+            latestProductsEyebrow: '03 // CATALOG FEED',
+            latestProductsTitle: 'Recently Indexed Products',
+            latestProductsEmpty: 'No published products indexed yet.',
+            latestPostsEyebrow: '04 // METHODOLOGY & GUIDES',
+            latestPostsTitle: 'Latest Editorial Notes',
+            latestPostsEmpty: 'No editorial guides published yet.',
+            readAllPosts: 'All guides',
+        },
+        category: {
+            homeBreadcrumb: 'Index',
+            hubEyebrow: 'CATEGORY HUB',
+            leafEyebrow: 'COMPARABLE LEAF',
+            subCategoriesTitle: 'Sub-Categories',
+            subCategoriesEmpty: 'No child categories configured.',
+            productsCount: 'items',
+            filtersTitle: 'Specification Filters',
+            openFilters: 'Filters',
+            activeFilters: 'Active',
+            searchInCategory: 'Filter by name or model code...',
+            brandsLabel: 'Brand',
+            sortLabel: 'Sort by',
+            sortOptions: {
+                newest: 'Newest indexed',
+                score_desc: 'Highest score',
+                price_asc: 'Price: Low to high',
+                price_desc: 'Price: High to low',
+                completeness_desc: 'Data completeness',
+                name_asc: 'Name (A–Z)',
+            },
+            emptyTitle: 'No products match current filters',
+            emptyDescription: 'Clear one or more specification facets or broaden your search query.',
+            featuredTitle: 'Featured Comparisons',
+            guidesTitle: 'Related Guides',
+            openMatrix: 'Open matrix',
+            noPresets: 'Balanced default weights',
+            scoringPresetsLabel: 'Presets',
+        },
+    },
+    id: {
+        common: {
+            brandTagline: 'Indeks Spesifikasi & Perbandingan',
+            compare: 'Bandingkan',
+            blog: 'Panduan',
+            admin: 'Admin',
+            search: 'Cari',
+            searchPlaceholder: 'Cari produk, kode model, atau kategori...',
+            searchShortcut: '⌘K',
+            language: 'Bahasa',
+            currency: 'Mata Uang',
+            toggleTheme: 'Ubah tema warna',
+            menu: 'Menu',
+            close: 'Tutup',
+            previous: 'Sblm',
+            next: 'Lanjut',
+            clear: 'Hapus',
+            apply: 'Terapkan',
+            reset: 'Reset semua',
+            score: 'Skor',
+            completeness: 'Data',
+            variants: 'Varian',
+            regionalPrice: 'REGIONAL',
+            addToCompare: '+ Banding',
+            inCompare: 'Dipilih',
+            compareFull: 'Penuh (10/10)',
+            viewSpecs: 'Spek',
+            openComparison: 'Buka matriks',
+            minRead: 'mnt baca',
+            noPrice: 'TBD',
+            results: 'hasil',
+            categories: 'Kategori',
+            products: 'Produk',
+            yes: 'Ya',
+            no: 'Tidak',
+            any: 'Semua',
+            min: 'Min',
+            max: 'Maks',
+        },
+        searchModal: {
+            title: 'Pencarian Indeks',
+            description: 'Lompat langsung ke produk atau kategori perbandingan.',
+            emptyPrompt: 'Ketik nama produk, kode model, atau slug kategori.',
+            noResults: 'Produk atau kategori yang cocok tidak ditemukan.',
+            searching: 'Mencari di indeks...',
+            categoriesHeading: 'Kategori',
+            productsHeading: 'Produk',
+        },
+        compareDock: {
+            trayLabel: 'Baki Banding',
+            compareNow: 'Bandingkan',
+            clearTray: 'Kosongkan',
+            removeItem: 'Hapus',
+            moveEarlier: 'Geser awal',
+            moveLater: 'Geser akhir',
+            addMoreHint: 'Pilih 1 produk lagi untuk membuka matriks.',
+            otherTrays: 'Baki lain',
+            openTray: 'Buka',
+            collapseTray: 'Ringkas',
+            maxReached: 'Maksimal 10 item per kategori.',
+        },
+        footer: {
+            readoutLocale: 'BAHASA',
+            readoutCurrency: 'MATA UANG',
+            readoutFxSync: 'SINKRON FX',
+            fxUnavailable: 'CACHE LOKAL',
+            colCategories: 'Kategori Indeks',
+            colNavigation: 'Navigasi',
+            colSystem: 'Sistem',
+            home: 'Ringkasan',
+            editorial: 'Panduan Editorial',
+            adminConsole: 'Konsol Admin',
+            blueprintNote: 'Buku besar spesifikasi perangkat keras & rumah tangga multi-varian.',
+            rights: 'INDEKS PICAPARE',
+        },
+        home: {
+            eyebrow: 'INDEKS // HARDWARE & PERALATAN RUMAH TANGGA',
+            heroTitleStart: 'Bandingkan spesifikasi dengan ',
+            heroTitleAccent: 'presisi',
+            heroTitleEnd: ', bukan tebakan.',
+            heroSubtitle:
+                'Skor ternormalisasi 0–100, harga varian dalam 6 mata uang, dan matriks perbandingan hingga 10 produk.',
+            primaryCta: 'Jelajahi Kategori',
+            secondaryCta: 'Cari Indeks',
+            metricCategories: 'Node Kategori',
+            metricLocales: 'Bahasa UI',
+            metricCurrencies: 'Mata Uang FX',
+            metricMaxSlots: 'Slot Maksimal',
+            categoriesEyebrow: '01 // TAKSONOMI',
+            categoriesTitle: 'Jelajahi Indeks Kategori',
+            hubBadge: 'HUB',
+            leafBadge: 'BANDING',
+            subCategoriesCount: 'sub-kategori',
+            featuredEyebrow: '02 // MATRIKS PILIHAN',
+            featuredTitle: 'Perbandingan Unggulan',
+            featuredEmpty: 'Belum ada perbandingan unggulan.',
+            latestProductsEyebrow: '03 // KATALOG TERBARU',
+            latestProductsTitle: 'Produk Baru Diindeks',
+            latestProductsEmpty: 'Belum ada produk terpublikasi.',
+            latestPostsEyebrow: '04 // METODOLOGI & PANDUAN',
+            latestPostsTitle: 'Catatan Editorial Terbaru',
+            latestPostsEmpty: 'Belum ada panduan terpublikasi.',
+            readAllPosts: 'Semua panduan',
+        },
+        category: {
+            homeBreadcrumb: 'Indeks',
+            hubEyebrow: 'HUB KATEGORI',
+            leafEyebrow: 'KATEGORI BANDING',
+            subCategoriesTitle: 'Sub-Kategori',
+            subCategoriesEmpty: 'Belum ada sub-kategori.',
+            productsCount: 'item',
+            filtersTitle: 'Filter Spesifikasi',
+            openFilters: 'Filter',
+            activeFilters: 'Aktif',
+            searchInCategory: 'Filter nama atau kode model...',
+            brandsLabel: 'Merek',
+            sortLabel: 'Urutkan',
+            sortOptions: {
+                newest: 'Terbaru',
+                score_desc: 'Skor tertinggi',
+                price_asc: 'Harga: Rendah ke tinggi',
+                price_desc: 'Harga: Tinggi ke rendah',
+                completeness_desc: 'Kelengkapan data',
+                name_asc: 'Nama (A–Z)',
+            },
+            emptyTitle: 'Tidak ada produk sesuai filter',
+            emptyDescription: 'Hapus beberapa filter spesifikasi atau perluas kata kunci pencarian.',
+            featuredTitle: 'Perbandingan Unggulan',
+            guidesTitle: 'Panduan Terkait',
+            openMatrix: 'Buka matriks',
+            noPresets: 'Bobot default seimbang',
+            scoringPresetsLabel: 'Preset',
+        },
+    },
+    ja: {
+        common: {
+            brandTagline: '仕様・比較インデックス',
+            compare: '比較',
+            blog: 'ガイド',
+            admin: '管理',
+            search: '検索',
+            searchPlaceholder: '製品名・型番・カテゴリを検索...',
+            searchShortcut: '⌘K',
+            language: '言語',
+            currency: '通貨',
+            toggleTheme: 'テーマ切替',
+            menu: 'メニュー',
+            close: '閉じる',
+            previous: '前へ',
+            next: '次へ',
+            clear: '解除',
+            apply: '適用',
+            reset: 'すべてリセット',
+            score: 'スコア',
+            completeness: '充実度',
+            variants: '構成',
+            regionalPrice: '地域価格',
+            addToCompare: '+ 比較',
+            inCompare: '追加済',
+            compareFull: '上限 (10/10)',
+            viewSpecs: '仕様',
+            openComparison: '比較表を開く',
+            minRead: '分',
+            noPrice: '未定',
+            results: '件',
+            categories: 'カテゴリ',
+            products: '製品',
+            yes: 'あり',
+            no: 'なし',
+            any: '指定なし',
+            min: '最小',
+            max: '最大',
+        },
+        searchModal: {
+            title: 'インデックス検索',
+            description: '製品または比較カテゴリへ直接移動します。',
+            emptyPrompt: '製品名・型番・カテゴリスラッグを入力してください。',
+            noResults: '一致する製品やカテゴリが見つかりません。',
+            searching: '検索中...',
+            categoriesHeading: 'カテゴリ',
+            productsHeading: '製品',
+        },
+        compareDock: {
+            trayLabel: '比較トレイ',
+            compareNow: '比較する',
+            clearTray: 'クリア',
+            removeItem: '削除',
+            moveEarlier: '前へ移動',
+            moveLater: '後ろへ移動',
+            addMoreHint: 'あと1製品選ぶと比較表を開けます。',
+            otherTrays: '他のトレイ',
+            openTray: '展開',
+            collapseTray: '折りたたむ',
+            maxReached: 'カテゴリごとに最大10件までです。',
+        },
+        footer: {
+            readoutLocale: '言語',
+            readoutCurrency: '通貨',
+            readoutFxSync: '為替同期',
+            fxUnavailable: 'ローカル',
+            colCategories: 'カテゴリ',
+            colNavigation: 'ナビゲーション',
+            colSystem: 'システム',
+            home: '概要',
+            editorial: '解説ガイド',
+            adminConsole: '管理画面',
+            blueprintNote: '複数構成対応のハードウェア・家電仕様データベース。',
+            rights: 'PICAPARE INDEX',
+        },
+        home: {
+            eyebrow: 'INDEX // ハードウェア・家電仕様データベース',
+            heroTitleStart: '仕様比較を',
+            heroTitleAccent: '精密',
+            heroTitleEnd: 'に、推測なしで。',
+            heroSubtitle: '0〜100の正規化スコア、6通貨のバリアント別価格、最大10製品の横並び比較マトリクス。',
+            primaryCta: 'カテゴリを見る',
+            secondaryCta: '検索する',
+            metricCategories: 'カテゴリ数',
+            metricLocales: '対応言語',
+            metricCurrencies: '対応通貨',
+            metricMaxSlots: '最大比較数',
+            categoriesEyebrow: '01 // タクソノミー',
+            categoriesTitle: 'カテゴリインデックス',
+            hubBadge: 'ハブ',
+            leafBadge: '比較',
+            subCategoriesCount: 'サブカテゴリ',
+            featuredEyebrow: '02 // 注目比較',
+            featuredTitle: '注目の比較マトリクス',
+            featuredEmpty: '公開された注目比較はまだありません。',
+            latestProductsEyebrow: '03 // 新着カタログ',
+            latestProductsTitle: '最近追加された製品',
+            latestProductsEmpty: '公開された製品はまだありません。',
+            latestPostsEyebrow: '04 // 手法とガイド',
+            latestPostsTitle: '最新の解説記事',
+            latestPostsEmpty: '公開された記事はまだありません。',
+            readAllPosts: 'すべての記事',
+        },
+        category: {
+            homeBreadcrumb: 'インデックス',
+            hubEyebrow: 'カテゴリハブ',
+            leafEyebrow: '比較カテゴリ',
+            subCategoriesTitle: 'サブカテゴリ',
+            subCategoriesEmpty: 'サブカテゴリが設定されていません。',
+            productsCount: '件',
+            filtersTitle: '仕様フィルタ',
+            openFilters: 'フィルタ',
+            activeFilters: '適用中',
+            searchInCategory: '製品名や型番で絞り込み...',
+            brandsLabel: 'ブランド',
+            sortLabel: '並び替え',
+            sortOptions: {
+                newest: '新着順',
+                score_desc: 'スコア順',
+                price_asc: '価格の安い順',
+                price_desc: '価格の高い順',
+                completeness_desc: 'データ充実度順',
+                name_asc: '名前 (A–Z)',
+            },
+            emptyTitle: '条件に一致する製品がありません',
+            emptyDescription: 'フィルタ条件を解除するか、検索語を広げてください。',
+            featuredTitle: '注目の比較',
+            guidesTitle: '関連ガイド',
+            openMatrix: '比較表を開く',
+            noPresets: '標準バランス配分',
+            scoringPresetsLabel: 'プリセット',
+        },
+    },
+    ar: {
+        common: {
+            brandTagline: 'فهرس المواصفات والمقارنات',
+            compare: 'قارن',
+            blog: 'الأدلة',
+            admin: 'الإدارة',
+            search: 'بحث',
+            searchPlaceholder: 'ابحث عن منتج أو رمز طراز أو فئة...',
+            searchShortcut: '⌘K',
+            language: 'اللغة',
+            currency: 'العملة',
+            toggleTheme: 'تبديل المظهر',
+            menu: 'القائمة',
+            close: 'إغلاق',
+            previous: 'السابق',
+            next: 'التالي',
+            clear: 'مسح',
+            apply: 'تطبيق',
+            reset: 'إعادة ضبط',
+            score: 'التقييم',
+            completeness: 'البيانات',
+            variants: 'الإصدارات',
+            regionalPrice: 'إقليمي',
+            addToCompare: '+ مقارنة',
+            inCompare: 'مُضاف',
+            compareFull: 'ممتلئ (10/10)',
+            viewSpecs: 'المواصفات',
+            openComparison: 'فتح المصفوفة',
+            minRead: 'د قراءة',
+            noPrice: 'غير محدد',
+            results: 'نتائج',
+            categories: 'الفئات',
+            products: 'المنتجات',
+            yes: 'نعم',
+            no: 'لا',
+            any: 'الكل',
+            min: 'الحد الأدنى',
+            max: 'الحد الأقصى',
+        },
+        searchModal: {
+            title: 'بحث الفهرس',
+            description: 'انتقل مباشرة إلى منتج أو فئة قابلة للمقارنة.',
+            emptyPrompt: 'اكتب اسم المنتج أو رمز الطراز أو معرّف الفئة.',
+            noResults: 'لا توجد منتجات أو فئات مطابقة.',
+            searching: 'جارٍ البحث...',
+            categoriesHeading: 'الفئات',
+            productsHeading: 'المنتجات',
+        },
+        compareDock: {
+            trayLabel: 'سلة المقارنة',
+            compareNow: 'قارن الآن',
+            clearTray: 'مسح',
+            removeItem: 'إزالة',
+            moveEarlier: 'تقديم',
+            moveLater: 'تأخير',
+            addMoreHint: 'أضف منتجًا واحدًا آخر لفتح مصفوفة المقارنة.',
+            otherTrays: 'سلال أخرى',
+            openTray: 'توسيع',
+            collapseTray: 'طي',
+            maxReached: 'الحد الأقصى 10 منتجات لكل فئة.',
+        },
+        footer: {
+            readoutLocale: 'اللغة',
+            readoutCurrency: 'العملة',
+            readoutFxSync: 'تحديث الصرف',
+            fxUnavailable: 'ذاكرة محلية',
+            colCategories: 'فئات الفهرس',
+            colNavigation: 'التنقل',
+            colSystem: 'النظام',
+            home: 'نظرة عامة',
+            editorial: 'الأدلة التحريرية',
+            adminConsole: 'لوحة الإدارة',
+            blueprintNote: 'سجل مواصفات للأجهزة والإلكترونيات متعددة الإصدارات بلا تحيّز.',
+            rights: 'فهرس PICAPARE',
+        },
+        home: {
+            eyebrow: 'الفهرس // الأجهزة والعتاد المنزلي',
+            heroTitleStart: 'قارن المواصفات ',
+            heroTitleAccent: 'بدقة',
+            heroTitleEnd: '، دون تخمين.',
+            heroSubtitle: 'تقييمات موحّدة من 0 إلى 100، أسعار الإصدارات بـ 6 عملات، ومصفوفة مقارنة حتى 10 منتجات.',
+            primaryCta: 'تصفّح الفئات',
+            secondaryCta: 'ابحث في الفهرس',
+            metricCategories: 'عُقد الفئات',
+            metricLocales: 'لغات الواجهة',
+            metricCurrencies: 'عملات الصرف',
+            metricMaxSlots: 'أقصى عدد للمقارنة',
+            categoriesEyebrow: '01 // التصنيف',
+            categoriesTitle: 'استكشف فهرس الفئات',
+            hubBadge: 'مركز',
+            leafBadge: 'مقارنة',
+            subCategoriesCount: 'فئات فرعية',
+            featuredEyebrow: '02 // مصفوفات مختارة',
+            featuredTitle: 'المقارنات المميزة',
+            featuredEmpty: 'لا توجد مقارنات مميزة منشورة بعد.',
+            latestProductsEyebrow: '03 // أحدث الإضافات',
+            latestProductsTitle: 'منتجات أُضيفت مؤخرًا',
+            latestProductsEmpty: 'لا توجد منتجات منشورة بعد.',
+            latestPostsEyebrow: '04 // المنهجية والأدلة',
+            latestPostsTitle: 'أحدث المقالات التقنية',
+            latestPostsEmpty: 'لا توجد أدلة منشورة بعد.',
+            readAllPosts: 'جميع الأدلة',
+        },
+        category: {
+            homeBreadcrumb: 'الفهرس',
+            hubEyebrow: 'مركز فئة',
+            leafEyebrow: 'فئة مقارنة',
+            subCategoriesTitle: 'الفئات الفرعية',
+            subCategoriesEmpty: 'لا توجد فئات فرعية مضافة.',
+            productsCount: 'عناصر',
+            filtersTitle: 'مرشّحات المواصفات',
+            openFilters: 'المرشّحات',
+            activeFilters: 'نشط',
+            searchInCategory: 'تصفية بالاسم أو رمز الطراز...',
+            brandsLabel: 'العلامة التجارية',
+            sortLabel: 'الترتيب',
+            sortOptions: {
+                newest: 'الأحدث',
+                score_desc: 'الأعلى تقييمًا',
+                price_asc: 'السعر: من الأقل للأعلى',
+                price_desc: 'السعر: من الأعلى للأقل',
+                completeness_desc: 'اكتمال البيانات',
+                name_asc: 'الاسم (A–Z)',
+            },
+            emptyTitle: 'لا توجد منتجات تطابق المرشّحات الحالية',
+            emptyDescription: 'قم بإزالة بعض مرشّحات المواصفات أو توسيع عبارة البحث.',
+            featuredTitle: 'المقارنات المميزة',
+            guidesTitle: 'أدلة ذات صلة',
+            openMatrix: 'فتح المصفوفة',
+            noPresets: 'أوزان متوازنة افتراضية',
+            scoringPresetsLabel: 'الإعدادات',
+        },
+    },
+};
+
+export function getMessages(locale: Locale): Messages {
+    return MESSAGES[locale] ?? MESSAGES.en;
+}
