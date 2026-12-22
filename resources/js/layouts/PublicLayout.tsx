@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { AsciiFooter } from '@/components/layout/AsciiFooter';
 import { CompareDock } from '@/components/layout/CompareDock';
 import { Header } from '@/components/layout/Header';
@@ -28,13 +28,21 @@ export function PublicLayout({
 
     const [internalSearchOpen, setInternalSearchOpen] = useState(false);
     const searchOpen = searchOpenExternal ?? internalSearchOpen;
-    const setSearchOpen = (next: boolean) => {
-        if (onSearchOpenChange) {
-            onSearchOpenChange(next);
-        } else {
-            setInternalSearchOpen(next);
-        }
-    };
+    const setSearchOpen = useCallback(
+        (next: boolean) => {
+            if (onSearchOpenChange) {
+                onSearchOpenChange(next);
+            } else {
+                setInternalSearchOpen(next);
+            }
+        },
+        [onSearchOpenChange],
+    );
+
+    const searchOpenRef = useRef(searchOpen);
+    searchOpenRef.current = searchOpen;
+    const setSearchOpenRef = useRef(setSearchOpen);
+    setSearchOpenRef.current = setSearchOpen;
 
     const flashPayload = (page as { flash?: Record<string, unknown> }).flash;
     const flashMessage =
@@ -53,12 +61,12 @@ export function PublicLayout({
         const handleKeyDown = (event: KeyboardEvent) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
                 event.preventDefault();
-                setSearchOpen(!searchOpen);
+                setSearchOpenRef.current(!searchOpenRef.current);
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    });
+    }, []);
 
     return (
         <div className={cn('flex min-h-screen flex-col bg-background text-foreground', totalCount > 0 && 'pb-16')}>
@@ -75,7 +83,7 @@ export function PublicLayout({
             )}
 
             <main className="flex-1">
-                <PageTransition transitionKey={page.url}>{children}</PageTransition>
+                <PageTransition transitionKey={page.url.split('?')[0]}>{children}</PageTransition>
             </main>
 
             <AsciiFooter />

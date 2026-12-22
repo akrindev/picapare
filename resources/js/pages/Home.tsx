@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
 import { MAX_COMPARE_ITEMS, useCompareTray } from '@/lib/compare-tray';
-import { formatPrice, formatScore } from '@/lib/currency';
+import { formatMinorAmount, formatPrice, formatScore } from '@/lib/currency';
 import { getMessages, localePath, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { BlogPostSummary, ComparisonSummary, HomePageProps, ProductSummary } from '@/types/picapare';
@@ -29,13 +29,9 @@ function formatShortDate(raw: string | null): string {
 function FeaturedComparisonCard({
     comparison,
     locale,
-    currency,
-    exchangeRates,
 }: {
     comparison: ComparisonSummary;
     locale: HomePageProps['locale'];
-    currency: HomePageProps['currency'];
-    exchangeRates: HomePageProps['exchangeRates'];
 }) {
     const t = getMessages(locale);
 
@@ -78,12 +74,7 @@ function FeaturedComparisonCard({
                             </span>
                             <span className="truncate text-muted-foreground">
                                 {item.price
-                                    ? formatPrice(
-                                          { basePriceUsdCents: item.price.amountMinor, price: item.price },
-                                          currency,
-                                          exchangeRates,
-                                          locale,
-                                      )
+                                    ? formatMinorAmount(item.price.amountMinor, item.price.currency, locale)
                                     : t.common.noPrice}
                             </span>
                         </div>
@@ -462,13 +453,7 @@ export default function Home({ featuredComparisons, latestProducts, latestPosts 
                     ) : (
                         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                             {featuredComparisons.map((comparison) => (
-                                <FeaturedComparisonCard
-                                    key={comparison.id}
-                                    comparison={comparison}
-                                    locale={locale}
-                                    currency={currency}
-                                    exchangeRates={exchangeRates}
-                                />
+                                <FeaturedComparisonCard key={comparison.id} comparison={comparison} locale={locale} />
                             ))}
                         </div>
                     )}

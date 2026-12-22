@@ -19,7 +19,7 @@ export function MotionSection({ children, className, delay = 0, offsetY = 18, id
             className={cn(className)}
             initial={{ opacity: 0, y: offsetY }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: false, amount: 0.15 }}
+            viewport={{ once: false, amount: 'some' }}
             transition={{
                 duration: 0.36,
                 delay,
