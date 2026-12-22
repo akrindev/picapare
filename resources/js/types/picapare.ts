@@ -288,6 +288,64 @@ export interface CategoryShowPageProps extends SharedProps {
     relatedPosts: BlogPostSummary[];
 }
 
+export interface ComputedScores {
+    overall?: number | null;
+    groups?: Record<string, number | null>;
+    data_completeness?: number;
+    available_metrics?: number;
+    total_metrics?: number;
+}
+
+export interface ProductDetail {
+    id: number;
+    slug: string;
+    name: string;
+    modelCode: string;
+    gtin: string | null;
+    summary: string;
+    releaseDate: string | null;
+    dataCompleteness: number;
+    specProvenance: Record<string, string>;
+    overallScore: number | null;
+}
+
+export interface ProductShowPageProps extends SharedProps {
+    product: ProductDetail;
+    brand: Brand;
+    category: CategoryRef;
+    parentCategory: CategoryRef | null;
+    gallery: ProductImageItem[];
+    primaryImage: ProductImageItem | null;
+    variants: VariantDetail[];
+    activeVariant: VariantDetail | null;
+    effectiveSpecs: Record<string, unknown>;
+    specGroups: SpecGroupRow[];
+    reviews: ReviewItem[];
+    benchmarks: BenchmarkItem[];
+    rivals: ProductSummary[];
+    scoringPresets: ScoringPreset[];
+    activeScores: ComputedScores;
+}
+
+export interface BlogPostDetail extends BlogPostSummary {
+    bodyMarkdown: string;
+}
+
+export interface BlogIndexPageProps extends SharedProps {
+    posts: Paginated<BlogPostSummary>;
+    blogCategories: BlogCategory[];
+    blogTags: BlogTag[];
+    activeCategory: BlogCategory | null;
+    activeTag: BlogTag | null;
+}
+
+export interface BlogShowPageProps extends SharedProps {
+    post: BlogPostDetail;
+    relatedCategory: CategoryRef | null;
+    relatedProducts: ProductSummary[];
+    relatedComparison: ComparisonSummary | null;
+}
+
 export interface SearchResponse {
     products: ProductSummary[];
     categories: CategoryRef[];

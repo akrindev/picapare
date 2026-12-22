@@ -185,6 +185,95 @@ export interface Messages {
         noPresets: string;
         scoringPresetsLabel: string;
     };
+    product: {
+        eyebrow: string;
+        modelCode: string;
+        gtin: string;
+        sku: string;
+        released: string;
+        activeVariant: string;
+        selectVariant: string;
+        defaultBadge: string;
+        overridesCount: string;
+        regionalPriceNote: string;
+        convertedPriceNote: string;
+        compareDirect: string;
+        galleryCount: string;
+        imagePrev: string;
+        imageNext: string;
+        variantImageBadge: string;
+        scoresTitle: string;
+        scoresSubtitle: string;
+        presetBalanced: string;
+        presetValue: string;
+        valueFormulaNote: string;
+        valueReference: string;
+        metricsAvailable: string;
+        overallScore: string;
+        groupScores: string;
+        noScores: string;
+        weightLabel: string;
+        specsTitle: string;
+        specsSubtitle: string;
+        specColName: string;
+        specColValue: string;
+        specColProvenance: string;
+        overrideBadge: string;
+        provenanceLabels: {
+            official: string;
+            lab_tested: string;
+            benchmark: string;
+            estimated: string;
+        };
+        reviewsTitle: string;
+        reviewsSubtitle: string;
+        reviewsEmpty: string;
+        playVideo: string;
+        openExternal: string;
+        platformLabels: {
+            youtube: string;
+            tiktok: string;
+            instagram: string;
+            article: string;
+            other: string;
+        };
+        verdictLabel: string;
+        benchmarksTitle: string;
+        benchmarksEmpty: string;
+        benchColSuite: string;
+        benchColMetric: string;
+        benchColScore: string;
+        benchColSource: string;
+        benchColDate: string;
+        rivalsTitle: string;
+        rivalsSubtitle: string;
+        rivalsEmpty: string;
+        compareWithRival: string;
+        openCategory: string;
+    };
+    blog: {
+        eyebrow: string;
+        title: string;
+        subtitle: string;
+        allCategories: string;
+        categoriesLabel: string;
+        tagsLabel: string;
+        clearFilter: string;
+        activeCategoryPrefix: string;
+        activeTagPrefix: string;
+        emptyTitle: string;
+        emptyDescription: string;
+        backToBlog: string;
+        publishedLabel: string;
+        authorLabel: string;
+        readingTimeLabel: string;
+        relatedTitle: string;
+        relatedCategoryLabel: string;
+        relatedProductsTitle: string;
+        relatedComparisonTitle: string;
+        openComparison: string;
+        browseCategory: string;
+    };
 }
 
 const MESSAGES: Record<Locale, Messages> = {
@@ -321,6 +410,95 @@ const MESSAGES: Record<Locale, Messages> = {
             noPresets: 'Balanced default weights',
             scoringPresetsLabel: 'Presets',
         },
+        product: {
+            eyebrow: 'PRODUCT SPECIFICATION SHEET',
+            modelCode: 'MODEL',
+            gtin: 'GTIN',
+            sku: 'SKU',
+            released: 'RELEASE',
+            activeVariant: 'ACTIVE CONFIGURATION',
+            selectVariant: 'Select Variant',
+            defaultBadge: 'DEFAULT',
+            overridesCount: 'overrides',
+            regionalPriceNote: 'Regional price override',
+            convertedPriceNote: 'Estimated from USD FX rate',
+            compareDirect: 'Compare Direct',
+            galleryCount: 'frames',
+            imagePrev: 'Previous image',
+            imageNext: 'Next image',
+            variantImageBadge: 'VAR',
+            scoresTitle: 'Score Breakdown',
+            scoresSubtitle: 'Client-side preset weighting. Missing metrics are renormalized, never zeroed.',
+            presetBalanced: 'Balanced',
+            presetValue: 'Value',
+            valueFormulaNote: 'Balanced score adjusted by log ratio of active currency price vs category median.',
+            valueReference: 'Price vs median',
+            metricsAvailable: 'metrics available',
+            overallScore: 'Composite Score',
+            groupScores: 'Dimension Sub-Scores',
+            noScores: 'Normalized scores are not computed yet for this product.',
+            weightLabel: 'w',
+            specsTitle: 'Technical Specifications',
+            specsSubtitle: 'Effective values merged with the active variant overrides.',
+            specColName: 'Specification',
+            specColValue: 'Value',
+            specColProvenance: 'Source',
+            overrideBadge: 'VAR',
+            provenanceLabels: {
+                official: 'Official manufacturer specification or regulatory registry.',
+                lab_tested: 'Independent laboratory measurement.',
+                benchmark: 'Standardized synthetic or real-world benchmark result.',
+                estimated: 'Estimated or derived specification pending verification.',
+            },
+            reviewsTitle: 'External Reviews & Video Tests',
+            reviewsSubtitle: 'Click-to-embed facades load zero third-party scripts until activated.',
+            reviewsEmpty: 'No external reviews linked for this product yet.',
+            playVideo: 'Load & Play Video',
+            openExternal: 'Open Review',
+            platformLabels: {
+                youtube: 'YouTube',
+                tiktok: 'TikTok',
+                instagram: 'Instagram',
+                article: 'Article',
+                other: 'External',
+            },
+            verdictLabel: 'Verdict',
+            benchmarksTitle: 'Recorded Benchmarks',
+            benchmarksEmpty: 'No benchmark runs recorded for this configuration.',
+            benchColSuite: 'Suite',
+            benchColMetric: 'Metric',
+            benchColScore: 'Score',
+            benchColSource: 'Source',
+            benchColDate: 'Tested',
+            rivalsTitle: 'Nearest Rivals',
+            rivalsSubtitle: 'Closest products in this category by score and price.',
+            rivalsEmpty: 'No peer products available in this category yet.',
+            compareWithRival: 'Compare vs',
+            openCategory: 'View Category',
+        },
+        blog: {
+            eyebrow: 'EDITORIAL // METHODOLOGY & GUIDES',
+            title: 'Guides & Analysis',
+            subtitle: 'Deep dives, buying frameworks, and scoring notes linked directly to live catalog data.',
+            allCategories: 'All',
+            categoriesLabel: 'Category',
+            tagsLabel: 'Tags',
+            clearFilter: 'Clear filter',
+            activeCategoryPrefix: 'Category',
+            activeTagPrefix: 'Tag',
+            emptyTitle: 'No guides published for this filter',
+            emptyDescription: 'Clear the selected category or tag filter to browse all articles.',
+            backToBlog: 'Back to Guides',
+            publishedLabel: 'Published',
+            authorLabel: 'Author',
+            readingTimeLabel: 'Read time',
+            relatedTitle: 'Linked Catalog Data',
+            relatedCategoryLabel: 'Related Category',
+            relatedProductsTitle: 'Referenced Products',
+            relatedComparisonTitle: 'Featured Comparison',
+            openComparison: 'Open Matrix',
+            browseCategory: 'Browse Category',
+        },
     },
     id: {
         common: {
@@ -455,6 +633,95 @@ const MESSAGES: Record<Locale, Messages> = {
             noPresets: 'Bobot default seimbang',
             scoringPresetsLabel: 'Preset',
         },
+        product: {
+            eyebrow: 'LEMBAR SPESIFIKASI PRODUK',
+            modelCode: 'MODEL',
+            gtin: 'GTIN',
+            sku: 'SKU',
+            released: 'RILIS',
+            activeVariant: 'KONFIGURASI AKTIF',
+            selectVariant: 'Pilih Varian',
+            defaultBadge: 'DEFAULT',
+            overridesCount: 'override',
+            regionalPriceNote: 'Harga override regional',
+            convertedPriceNote: 'Estimasi dari kurs USD',
+            compareDirect: 'Bandingkan Langsung',
+            galleryCount: 'foto',
+            imagePrev: 'Gambar sebelumnya',
+            imageNext: 'Gambar berikutnya',
+            variantImageBadge: 'VAR',
+            scoresTitle: 'Rincian Skor',
+            scoresSubtitle: 'Pembobotan preset di klien. Metrik kosong dinormalisasi ulang, bukan diberi nol.',
+            presetBalanced: 'Seimbang',
+            presetValue: 'Value',
+            valueFormulaNote: 'Skor seimbang disesuaikan rasio logaritma harga aktif terhadap median kategori.',
+            valueReference: 'Harga vs median',
+            metricsAvailable: 'metrik tersedia',
+            overallScore: 'Skor Gabungan',
+            groupScores: 'Sub-Skor Dimensi',
+            noScores: 'Skor ternormalisasi belum dihitung untuk produk ini.',
+            weightLabel: 'b',
+            specsTitle: 'Spesifikasi Teknis',
+            specsSubtitle: 'Nilai efektif hasil penggabungan override varian aktif.',
+            specColName: 'Spesifikasi',
+            specColValue: 'Nilai',
+            specColProvenance: 'Sumber',
+            overrideBadge: 'VAR',
+            provenanceLabels: {
+                official: 'Spesifikasi resmi pabrikan atau registri regulasi.',
+                lab_tested: 'Pengukuran laboratorium independen.',
+                benchmark: 'Hasil benchmark sintetis atau uji standar.',
+                estimated: 'Spesifikasi estimasi yang menunggu verifikasi.',
+            },
+            reviewsTitle: 'Ulasan Eksternal & Video',
+            reviewsSubtitle: 'Facade klik-untuk-putar tidak memuat skrip pihak ketiga sebelum diklik.',
+            reviewsEmpty: 'Belum ada tautan ulasan eksternal untuk produk ini.',
+            playVideo: 'Muat & Putar Video',
+            openExternal: 'Buka Ulasan',
+            platformLabels: {
+                youtube: 'YouTube',
+                tiktok: 'TikTok',
+                instagram: 'Instagram',
+                article: 'Artikel',
+                other: 'Eksternal',
+            },
+            verdictLabel: 'Ringkasan',
+            benchmarksTitle: 'Data Benchmark',
+            benchmarksEmpty: 'Belum ada data benchmark untuk konfigurasi ini.',
+            benchColSuite: 'Suite',
+            benchColMetric: 'Metrik',
+            benchColScore: 'Skor',
+            benchColSource: 'Sumber',
+            benchColDate: 'Tanggal Uji',
+            rivalsTitle: 'Pesaing Terdekat',
+            rivalsSubtitle: 'Produk terdekat di kategori ini berdasarkan skor dan harga.',
+            rivalsEmpty: 'Belum ada produk pembanding di kategori ini.',
+            compareWithRival: 'Bandingkan vs',
+            openCategory: 'Lihat Kategori',
+        },
+        blog: {
+            eyebrow: 'EDITORIAL // METODOLOGI & PANDUAN',
+            title: 'Panduan & Analisis',
+            subtitle: 'Ulasan mendalam, kerangka memilih produk, dan catatan skor yang tertaut ke katalog aktif.',
+            allCategories: 'Semua',
+            categoriesLabel: 'Kategori',
+            tagsLabel: 'Tag',
+            clearFilter: 'Hapus filter',
+            activeCategoryPrefix: 'Kategori',
+            activeTagPrefix: 'Tag',
+            emptyTitle: 'Tidak ada panduan untuk filter ini',
+            emptyDescription: 'Hapus filter kategori atau tag untuk melihat seluruh artikel.',
+            backToBlog: 'Kembali ke Panduan',
+            publishedLabel: 'Terbit',
+            authorLabel: 'Penulis',
+            readingTimeLabel: 'Waktu baca',
+            relatedTitle: 'Data Katalog Terkait',
+            relatedCategoryLabel: 'Kategori Terkait',
+            relatedProductsTitle: 'Produk yang Dibahas',
+            relatedComparisonTitle: 'Perbandingan Pilihan',
+            openComparison: 'Buka Matriks',
+            browseCategory: 'Jelajahi Kategori',
+        },
     },
     ja: {
         common: {
@@ -588,6 +855,95 @@ const MESSAGES: Record<Locale, Messages> = {
             noPresets: '標準バランス配分',
             scoringPresetsLabel: 'プリセット',
         },
+        product: {
+            eyebrow: '製品仕様シート',
+            modelCode: '型番',
+            gtin: 'GTIN',
+            sku: 'SKU',
+            released: '発売',
+            activeVariant: '選択中の構成',
+            selectVariant: 'バリエーション選択',
+            defaultBadge: '標準',
+            overridesCount: '差分項目',
+            regionalPriceNote: '地域別設定価格',
+            convertedPriceNote: 'USD為替換算（目安）',
+            compareDirect: '直接比較',
+            galleryCount: '枚',
+            imagePrev: '前の画像',
+            imageNext: '次の画像',
+            variantImageBadge: '構成',
+            scoresTitle: 'スコア内訳',
+            scoresSubtitle: 'プリセット重み付けをクライアント側で再計算。欠損値は0ではなく再正規化します。',
+            presetBalanced: 'バランス',
+            presetValue: 'コスパ',
+            valueFormulaNote: '選択通貨での価格とカテゴリ中央値の対数比でバランススコアを補正。',
+            valueReference: '中央値比',
+            metricsAvailable: '項目を評価',
+            overallScore: '総合スコア',
+            groupScores: '部門別サブスコア',
+            noScores: 'この製品の正規化スコアはまだ計算されていません。',
+            weightLabel: '重み',
+            specsTitle: '技術仕様',
+            specsSubtitle: '選択中のバリエーション差分を統合した有効スペック。',
+            specColName: '仕様項目',
+            specColValue: '値',
+            specColProvenance: '出典',
+            overrideBadge: '構成差分',
+            provenanceLabels: {
+                official: 'メーカー公式仕様または公的登録情報。',
+                lab_tested: '独立ラボによる実測データ。',
+                benchmark: '標準化ベンチマークの計測結果。',
+                estimated: '検証待ちの推定値。',
+            },
+            reviewsTitle: '外部レビュー・動画',
+            reviewsSubtitle: 'クリック再生方式のため、再生前に外部スクリプトは読み込みません。',
+            reviewsEmpty: 'この製品の外部レビューはまだ登録されていません。',
+            playVideo: '動画を読み込んで再生',
+            openExternal: 'レビューを開く',
+            platformLabels: {
+                youtube: 'YouTube',
+                tiktok: 'TikTok',
+                instagram: 'Instagram',
+                article: '記事',
+                other: '外部',
+            },
+            verdictLabel: '要約',
+            benchmarksTitle: 'ベンチマーク記録',
+            benchmarksEmpty: 'この構成のベンチマーク記録はありません。',
+            benchColSuite: 'スイート',
+            benchColMetric: '指標',
+            benchColScore: 'スコア',
+            benchColSource: '出典',
+            benchColDate: '計測日',
+            rivalsTitle: '近い競合製品',
+            rivalsSubtitle: '同カテゴリ内でスコア・価格が近い製品。',
+            rivalsEmpty: '同カテゴリの競合製品はまだありません。',
+            compareWithRival: '比較:',
+            openCategory: 'カテゴリを見る',
+        },
+        blog: {
+            eyebrow: '編集部 // 評価手法・ガイド',
+            title: 'ガイドと解説',
+            subtitle: 'カタログデータと連動した製品比較の考え方と評価メモ。',
+            allCategories: 'すべて',
+            categoriesLabel: 'カテゴリ',
+            tagsLabel: 'タグ',
+            clearFilter: '絞り込み解除',
+            activeCategoryPrefix: 'カテゴリ',
+            activeTagPrefix: 'タグ',
+            emptyTitle: '条件に一致する記事がありません',
+            emptyDescription: 'カテゴリまたはタグの絞り込みを解除して全記事を表示してください。',
+            backToBlog: 'ガイド一覧へ',
+            publishedLabel: '公開日',
+            authorLabel: '著者',
+            readingTimeLabel: '読了目安',
+            relatedTitle: '関連カタログデータ',
+            relatedCategoryLabel: '関連カテゴリ',
+            relatedProductsTitle: '紹介製品',
+            relatedComparisonTitle: '関連比較マトリクス',
+            openComparison: '比較表を開く',
+            browseCategory: 'カテゴリを見る',
+        },
     },
     ar: {
         common: {
@@ -720,6 +1076,95 @@ const MESSAGES: Record<Locale, Messages> = {
             openMatrix: 'فتح المصفوفة',
             noPresets: 'أوزان متوازنة افتراضية',
             scoringPresetsLabel: 'الإعدادات',
+        },
+        product: {
+            eyebrow: 'ورقة مواصفات المنتج',
+            modelCode: 'الطراز',
+            gtin: 'GTIN',
+            sku: 'SKU',
+            released: 'الإصدار',
+            activeVariant: 'التهيئة النشطة',
+            selectVariant: 'اختر الإصدار',
+            defaultBadge: 'افتراضي',
+            overridesCount: 'فروقات',
+            regionalPriceNote: 'سعر إقليمي مخصص',
+            convertedPriceNote: 'سعر تقديري محول من الدولار',
+            compareDirect: 'مقارنة مباشرة',
+            galleryCount: 'صور',
+            imagePrev: 'الصورة السابقة',
+            imageNext: 'الصورة التالية',
+            variantImageBadge: 'إصدار',
+            scoresTitle: 'تفصيل التقييم',
+            scoresSubtitle: 'حساب فوري لأوزان الاستخدام على المتصفح؛ القيم المفقودة لا تُحتسب صفرًا.',
+            presetBalanced: 'متوازن',
+            presetValue: 'القيمة',
+            valueFormulaNote: 'تعديل التقييم المتوازن بنسبة لوغاريتم السعر النشط مقارنة بوسيط الفئة.',
+            valueReference: 'السعر مقابل الوسيط',
+            metricsAvailable: 'معيار متاح',
+            overallScore: 'التقييم الإجمالي',
+            groupScores: 'تقييمات المحاور',
+            noScores: 'لم تُحسب التقييمات الموحّدة لهذا المنتج بعد.',
+            weightLabel: 'وزن',
+            specsTitle: 'المواصفات التقنية',
+            specsSubtitle: 'القيم الفعلية المدمجة مع تعديلات الإصدار النشط.',
+            specColName: 'المواصفة',
+            specColValue: 'القيمة',
+            specColProvenance: 'المصدر',
+            overrideBadge: 'إصدار',
+            provenanceLabels: {
+                official: 'مواصفة رسمية من الشركة المصنّعة أو سجل تنظيمي.',
+                lab_tested: 'قياس مخبري مستقل.',
+                benchmark: 'نتيجة اختبار أداء قياسي.',
+                estimated: 'قيمة تقديرية بانتظار التحقق.',
+            },
+            reviewsTitle: 'المراجعات الخارجية والفيديوهات',
+            reviewsSubtitle: 'بطاقات تشغيل عند النقر لا تحمّل أي نصوص برمجية خارجية مسبقًا.',
+            reviewsEmpty: 'لا توجد مراجعات خارجية مرتبطة بهذا المنتج بعد.',
+            playVideo: 'تحميل وتشغيل الفيديو',
+            openExternal: 'فتح المراجعة',
+            platformLabels: {
+                youtube: 'يوتيوب',
+                tiktok: 'تيك توك',
+                instagram: 'إنستغرام',
+                article: 'مقال',
+                other: 'رابط خارجي',
+            },
+            verdictLabel: 'الخلاصة',
+            benchmarksTitle: 'نتائج اختبارات الأداء',
+            benchmarksEmpty: 'لا توجد نتائج اختبارات مسجلة لهذا الإصدار.',
+            benchColSuite: 'الحزمة',
+            benchColMetric: 'المؤشر',
+            benchColScore: 'النتيجة',
+            benchColSource: 'المصدر',
+            benchColDate: 'تاريخ الاختبار',
+            rivalsTitle: 'أقرب المنافسين',
+            rivalsSubtitle: 'المنتجات الأقرب في هذه الفئة من حيث التقييم والسعر.',
+            rivalsEmpty: 'لا توجد منتجات منافسة في هذه الفئة بعد.',
+            compareWithRival: 'قارن مع',
+            openCategory: 'عرض الفئة',
+        },
+        blog: {
+            eyebrow: 'التحرير // المنهجية والأدلة',
+            title: 'الأدلة والتحليلات',
+            subtitle: 'شروحات متعمقة وإطارات اختيار وملاحظات تقييم مرتبطة ببيانات الفهرس.',
+            allCategories: 'الكل',
+            categoriesLabel: 'الفئة',
+            tagsLabel: 'الوسوم',
+            clearFilter: 'مسح التصفية',
+            activeCategoryPrefix: 'الفئة',
+            activeTagPrefix: 'الوسم',
+            emptyTitle: 'لا توجد أدلة مطابقة لهذه التصفية',
+            emptyDescription: 'أزل تصفية الفئة أو الوسم لاستعراض جميع المقالات.',
+            backToBlog: 'العودة إلى الأدلة',
+            publishedLabel: 'تاريخ النشر',
+            authorLabel: 'الكاتب',
+            readingTimeLabel: 'مدة القراءة',
+            relatedTitle: 'بيانات الفهرس المرتبطة',
+            relatedCategoryLabel: 'الفئة المرتبطة',
+            relatedProductsTitle: 'المنتجات المذكورة',
+            relatedComparisonTitle: 'المقارنة المميزة',
+            openComparison: 'فتح المصفوفة',
+            browseCategory: 'تصفح الفئة',
         },
     },
 };
