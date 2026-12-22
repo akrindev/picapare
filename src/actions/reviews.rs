@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::model::{create, update};
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -26,6 +27,17 @@ pub struct ReviewInput {
     pub verdict_summary: LocalizedText,
     #[serde(default)]
     pub sort_order: i32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct UpdateReviewByIdInput {
+    pub url: Option<String>,
+    pub title: Option<String>,
+    pub creator_name: Option<Option<String>>,
+    pub thumbnail_url: Option<Option<String>>,
+    pub locale: Option<Option<String>>,
+    pub verdict_summary: Option<LocalizedText>,
+    pub sort_order: Option<i32>,
 }
 
 pub fn parse_review_url(raw_url: &str) -> laravel::Result<ParsedReviewUrl> {
@@ -130,6 +142,107 @@ pub async fn upsert_review(product_id: u64, input: ReviewInput) -> laravel::Resu
         locale: input.locale,
         verdict_summary: input.verdict_summary,
         sort_order: input.sort_order,
+    })
+    .await
+}
+
+pub async fn update_review(
+    product_id: u64,
+    review_id: u64,
+    input: UpdateReviewByIdInput,
+) -> laravel::Result<ProductReview> {
+    db::transaction(async |_| {
+        let mut review = ProductReview::query()
+            .filter(ProductReview::id.eq(review_id) & ProductReview::product_id.eq(product_id))
+            .first_or_fail()
+            .await?;
+
+        let next_url = input
+            .url
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| review.url.clone());
+        let next_title = match input.title {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return Err(laravel::Error::msg("review title cannot be empty"));
+                }
+                trimmed.to_owned()
+            }
+            None => review.title.clone(),
+        };
+
+        let parsed = parse_review_url(&next_url)?;
+        let url_changed = parsed.canonical_url != review.canonical_url;
+
+        if url_changed {
+            let duplicate = ProductReview::query()
+                .filter(
+                    ProductReview::product_id.eq(product_id)
+                        & ProductReview::canonical_url.eq(&parsed.canonical_url)
+                        & ProductReview::id.ne(review.id),
+                )
+                .exists()
+                .await?;
+            if duplicate {
+                return Err(laravel::Error::msg(
+                    "Another review with this canonical URL already exists for this product.",
+                ));
+            }
+        }
+
+        let next_thumbnail = match input.thumbnail_url {
+            Some(Some(explicit)) => {
+                let trimmed = explicit.trim();
+                if trimmed.is_empty() {
+                    if url_changed { parsed.thumbnail_url } else { None }
+                } else {
+                    Some(trimmed.to_owned())
+                }
+            }
+            Some(None) => {
+                if url_changed {
+                    parsed.thumbnail_url
+                } else {
+                    None
+                }
+            }
+            None => {
+                if url_changed {
+                    parsed.thumbnail_url
+                } else {
+                    review.thumbnail_url.clone().or(parsed.thumbnail_url)
+                }
+            }
+        };
+
+        let next_creator = match input.creator_name {
+            Some(value) => value.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            None => review.creator_name.clone(),
+        };
+        let next_locale = match input.locale {
+            Some(value) => value.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            None => review.locale.clone(),
+        };
+        let next_verdict = input.verdict_summary.unwrap_or_else(|| review.verdict_summary.clone());
+        let next_sort = input.sort_order.unwrap_or(review.sort_order);
+
+        update!(review {
+            platform: parsed.platform,
+            url: next_url,
+            canonical_url: parsed.canonical_url,
+            embed_id: parsed.embed_id,
+            title: next_title,
+            creator_name: next_creator,
+            thumbnail_url: next_thumbnail,
+            locale: next_locale,
+            verdict_summary: next_verdict,
+            sort_order: next_sort,
+        })
+        .await?;
+
+        Ok(review)
     })
     .await
 }

@@ -1,10 +1,11 @@
 use laravel::inertia::{self, Page, props};
-use laravel::model::update as update_model;
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::actions::blog::{UpsertBlogCategoryInput, UpsertBlogTagInput, upsert_category, upsert_tag};
+use crate::actions::blog::{
+    UpsertBlogCategoryInput, UpsertBlogTagInput, update_category_by_id, update_tag_by_id, upsert_category, upsert_tag,
+};
 use crate::http::handlers::admin::{LocalizedTextInput, clean_opt, error_on_field, invalid_field};
 use crate::models::{AdminPolicy, BlogCategory, BlogPost, BlogTag, Locale};
 
@@ -117,55 +118,21 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     match taxonomy {
         TaxonomyKind::Category => {
-            let mut category = BlogCategory::find_or_fail(id).await?;
-            let target_slug = match clean_opt(form.slug) {
-                Some(new_slug) if new_slug != category.slug => {
-                    let exists = BlogCategory::query()
-                        .filter(BlogCategory::slug.eq(&new_slug) & BlogCategory::id.ne(category.id))
-                        .exists()
-                        .await?;
-                    if exists {
-                        return Err(invalid_field("slug", "Blog category slug is already taken."));
-                    }
-                    update_model!(category { slug: &new_slug }).await?;
-                    new_slug
-                }
-                _ => category.slug.clone(),
-            };
-
-            upsert_category(UpsertBlogCategoryInput {
-                slug: target_slug,
-                name: form.name.map(Into::into).unwrap_or(category.name),
-                description: form.description.map(Into::into).unwrap_or(category.description),
-                sort_order: form.sort_order.unwrap_or(category.sort_order),
-            })
+            update_category_by_id(
+                id,
+                clean_opt(form.slug),
+                form.name.map(Into::into),
+                form.description.map(Into::into),
+                form.sort_order,
+            )
             .await
             .map_err(|err| error_on_field("name", err))?;
             inertia::flash("toast", "Blog category updated.")?;
         }
         TaxonomyKind::Tag => {
-            let mut tag = BlogTag::find_or_fail(id).await?;
-            let target_slug = match clean_opt(form.slug) {
-                Some(new_slug) if new_slug != tag.slug => {
-                    let exists = BlogTag::query()
-                        .filter(BlogTag::slug.eq(&new_slug) & BlogTag::id.ne(tag.id))
-                        .exists()
-                        .await?;
-                    if exists {
-                        return Err(invalid_field("slug", "Blog tag slug is already taken."));
-                    }
-                    update_model!(tag { slug: &new_slug }).await?;
-                    new_slug
-                }
-                _ => tag.slug.clone(),
-            };
-
-            upsert_tag(UpsertBlogTagInput {
-                slug: target_slug,
-                name: form.name.map(Into::into).unwrap_or(tag.name),
-            })
-            .await
-            .map_err(|err| error_on_field("name", err))?;
+            update_tag_by_id(id, clean_opt(form.slug), form.name.map(Into::into))
+                .await
+                .map_err(|err| error_on_field("name", err))?;
             inertia::flash("toast", "Blog tag updated.")?;
         }
     }

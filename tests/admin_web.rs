@@ -224,9 +224,11 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
             "brand_slug": "google",
             "brand_name": "Google",
             "canonical_key": "google:pixel-9-pro",
+            "gtin": "0840244700011",
             "model_code": "GPX9P",
             "name": "Pixel 9 Pro",
             "summary": { "en": "Compact flagship camera phone." },
+            "release_date": "2024-08-22",
             "status": "draft",
             "base_specs": { "ram_gb": 16, "battery_mah": 4700 },
             "spec_provenance": { "ram_gb": "official", "battery_mah": "lab_tested" }
@@ -239,8 +241,27 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         .first_or_fail()
         .await?;
     assert_eq!(product.status, ProductStatus::Draft);
+    assert_eq!(product.gtin.as_deref(), Some("0840244700011"));
+    assert!(product.release_date.is_some());
     let locked = product.locked_fields.as_array().expect("locked_fields array");
     assert!(locked.iter().any(|v| v == "specs.ram_gb"));
+
+    // Duplicate GTIN on POST /admin/products is rejected with 422 instead of overwriting.
+    app.post("/admin/products")
+        .acting_as(&admin)
+        .json(json!({
+            "category_slug": "smartphones",
+            "brand_slug": "google",
+            "canonical_key": "google:pixel-9-pro-dup",
+            "gtin": "0840244700011",
+            "model_code": "GPX9P-DUP",
+            "name": "Duplicate GTIN Product",
+            "status": "draft",
+            "base_specs": { "ram_gb": 12 }
+        }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["gtin"]);
 
     let index_page = app
         .get("/admin/products?category=smartphones&q=Pixel")
@@ -253,11 +274,13 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         .has_count("products", 1)
         .equals("products.0.canonicalKey", "google:pixel-9-pro");
 
-    // 2. Update product name and spec.
+    // 2. Update product name, spec, and explicitly clear gtin & release_date with null.
     app.put(&format!("/admin/products/{}", product.id))
         .acting_as(&admin)
         .json(json!({
             "name": "Google Pixel 9 Pro",
+            "gtin": null,
+            "release_date": null,
             "base_specs": { "ram_gb": 16, "battery_mah": 4800 }
         }))
         .await
@@ -265,6 +288,8 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     let product = Product::find_or_fail(product.id).await?;
     assert_eq!(product.name, "Google Pixel 9 Pro");
     assert_eq!(product.base_specs["battery_mah"], json!(4800));
+    assert!(product.gtin.is_none());
+    assert!(product.release_date.is_none());
 
     // 3. Variant CRUD with regional prices.
     app.post(&format!("/admin/products/{}/variants", product.id))
@@ -312,6 +337,28 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         ProductVariant::find_or_fail(variant.id).await?.label,
         "256GB Obsidian Edition"
     );
+
+    // Failed variant update rolls back slug rename atomically.
+    app.post(&format!("/admin/products/{}/variants", product.id))
+        .acting_as(&admin)
+        .json(json!({
+            "slug": "512gb-obsidian",
+            "label": "512GB Obsidian",
+            "gtin": "0840244700512",
+            "base_price_usd_cents": 119900
+        }))
+        .await
+        .assert_redirect();
+    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+        .acting_as(&admin)
+        .json(json!({
+            "slug": "256gb-renamed-should-rollback",
+            "gtin": "0840244700512"
+        }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["slug"]);
+    assert_eq!(ProductVariant::find_or_fail(variant.id).await?.slug, "256gb-obsidian");
 
     // 4. Multipart UploadedFile upload (compressed to WebP on fake public disk).
     app.post(&format!("/admin/products/{}/images", product.id))
@@ -409,6 +456,21 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         "Pixel 9 Pro Full Review"
     );
 
+    // Changing YouTube URL refreshes thumbnail automatically instead of keeping stale thumbnail.
+    app.put(&format!("/admin/products/{}/reviews/{}", product.id, review.id))
+        .acting_as(&admin)
+        .json(json!({
+            "url": "https://www.youtube.com/watch?v=M7lc1UVf-VE"
+        }))
+        .await
+        .assert_redirect();
+    let refreshed_review = ProductReview::find_or_fail(review.id).await?;
+    assert_eq!(refreshed_review.embed_id.as_deref(), Some("M7lc1UVf-VE"));
+    assert_eq!(
+        refreshed_review.thumbnail_url.as_deref(),
+        Some("https://img.youtube.com/vi/M7lc1UVf-VE/hqdefault.jpg")
+    );
+
     // 8. Benchmarks CRUD.
     app.post(&format!("/admin/products/{}/benchmarks", product.id))
         .acting_as(&admin)
@@ -449,7 +511,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     assert_eq!(edit_page.page().component, "Admin/Products/Form");
     edit_page
         .has("product")
-        .has_count("variants", 1)
+        .has_count("variants", 2)
         .has_count("images", 2)
         .has_count("reviews", 1)
         .has_count("benchmarks", 1)
@@ -678,6 +740,19 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
     assert_eq!(post.status, BlogStatus::Published);
     assert!(post.cover_image_url.is_none());
 
+    // Duplicate slug on POST /admin/blog is rejected with 422 instead of overwriting.
+    app.post("/admin/blog")
+        .acting_as(&admin)
+        .json(json!({
+            "slug": "best-flagships-2026",
+            "blog_category_slug": "guides",
+            "title": { "en": "Duplicate Post" },
+            "body_markdown": { "en": "Should fail." }
+        }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["slug"]);
+
     app.put(&format!("/admin/blog/{}", post.id))
         .acting_as(&admin)
         .json(json!({
@@ -690,6 +765,19 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
     let cover_path = post.cover_image_url.clone().expect("mirrored cover path");
     assert!(cover_path.ends_with(".webp"));
     assert!(disk.exists(&cover_path).await?);
+
+    // Explicitly passing empty tag_slugs clears all post tags.
+    app.put(&format!("/admin/blog/{}", post.id))
+        .acting_as(&admin)
+        .json(json!({ "tag_slugs": [] }))
+        .await
+        .assert_redirect();
+    let post_with_tags = BlogPost::query()
+        .filter(BlogPost::id.eq(post.id))
+        .with(BlogPost::tags)
+        .first_or_fail()
+        .await?;
+    assert_eq!(post_with_tags.tags.len(), 0);
 
     let blog_index = app
         .get("/admin/blog")
@@ -764,6 +852,28 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
         .await
         .assert_redirect();
     assert!(!Comparison::find_or_fail(comp.id).await?.is_featured);
+
+    // Updating both short_slug and items edits the same comparison row in place (no duplicate).
+    let phone_c = Product::factory()
+        .published()
+        .for_(Product::category, &phones)
+        .create()
+        .await?;
+    app.put(&format!("/admin/comparisons/{}", comp.id))
+        .acting_as(&admin)
+        .json(json!({
+            "short_slug": "flagship-duel-v2",
+            "items": [
+                { "product_id": phone_a.id },
+                { "product_id": phone_c.id }
+            ]
+        }))
+        .await
+        .assert_redirect();
+    let updated_comp = Comparison::find_or_fail(comp.id).await?;
+    assert_eq!(updated_comp.short_slug, "flagship-duel-v2");
+    assert_eq!(Comparison::query().count().await?, 1);
+    assert_eq!(updated_comp.items[1]["product_id"], json!(phone_c.id));
 
     app.delete(&format!("/admin/comparisons/{}", comp.id))
         .acting_as(&admin)

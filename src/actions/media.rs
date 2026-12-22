@@ -413,8 +413,20 @@ pub async fn image_url(storage_disk: &str, path_or_url: &str) -> Option<String> 
         .filter(|url| !url.is_empty())
 }
 
+pub async fn delete_unreferenced_blob(disk_name: &str, path: &str) -> laravel::Result<()> {
+    let still_referenced = ProductImage::query()
+        .filter(ProductImage::storage_disk.eq(disk_name) & ProductImage::path_or_url.eq(path))
+        .exists()
+        .await?;
+    if !still_referenced {
+        storage::disk(disk_name)?.delete(path).await?;
+    }
+
+    Ok(())
+}
+
 pub async fn delete_image(image_id: u64) -> laravel::Result<()> {
-    let deleted = db::transaction(async |_| {
+    let (disk_name, path) = db::transaction(async |_| {
         let image = ProductImage::find_or_fail(image_id).await?;
         let product = Product::find_or_fail(image.product_id).await?;
 
@@ -434,21 +446,11 @@ pub async fn delete_image(image_id: u64) -> laravel::Result<()> {
         let path = image.path_or_url.clone();
         image.delete().await?;
 
-        let still_referenced = ProductImage::query()
-            .filter(ProductImage::storage_disk.eq(&disk_name) & ProductImage::path_or_url.eq(&path))
-            .exists()
-            .await?;
-
-        Ok((disk_name, path, still_referenced))
+        Ok((disk_name, path))
     })
     .await?;
 
-    let (disk_name, path, still_referenced) = deleted;
-    if !still_referenced {
-        storage::disk(&disk_name)?.delete(&path).await?;
-    }
-
-    Ok(())
+    delete_unreferenced_blob(&disk_name, &path).await
 }
 
 async fn fetch_safe_image_bytes(source_url: &str, client: &HttpClient) -> laravel::Result<Vec<u8>> {

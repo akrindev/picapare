@@ -1,11 +1,13 @@
 use laravel::inertia;
-use laravel::model::update as update_model;
 use laravel::prelude::*;
+use laravel::validation::Sometimes;
 use serde_json::Value;
 
 use crate::actions::scoring::recompute_category_scores;
-use crate::actions::variants::{VariantInput, VariantRegionalPriceInput, upsert_variant};
-use crate::http::handlers::admin::{clean_opt, error_on_field, invalid_field, parse_json_object, products};
+use crate::actions::variants::{
+    UpdateVariantByIdInput, VariantInput, VariantRegionalPriceInput, update_variant_by_id, upsert_variant,
+};
+use crate::http::handlers::admin::{clean_opt, error_on_field, parse_json_object, products};
 use crate::models::{AdminPolicy, Currency, Product, ProductVariant};
 
 #[laravel::input]
@@ -48,10 +50,10 @@ pub struct UpdateVariantInput {
     pub slug: Option<String>,
     #[validate(max_length(200))]
     pub label: Option<String>,
-    #[validate(max_length(120))]
-    pub sku: Option<String>,
-    #[validate(max_length(64))]
-    pub gtin: Option<String>,
+    #[serde(default)]
+    pub sku: Sometimes<Option<String>>,
+    #[serde(default)]
+    pub gtin: Sometimes<Option<String>>,
     pub is_default: Option<bool>,
     #[validate(min_value(0))]
     pub base_price_usd_cents: Option<i64>,
@@ -90,51 +92,42 @@ pub async fn store(product: Product, Valid(form): Valid<StoreVariantInput>) -> l
 
 pub async fn update(
     product: Product,
-    mut variant: ProductVariant,
+    variant: ProductVariant,
     Valid(form): Valid<UpdateVariantInput>,
 ) -> laravel::Result<Redirect> {
     laravel::abort_unless(variant.product_id == product.id, 404)?;
 
-    let target_slug = match clean_opt(form.slug) {
-        Some(new_slug) if new_slug != variant.slug => {
-            let exists = ProductVariant::query()
-                .filter(
-                    ProductVariant::product_id.eq(product.id)
-                        & ProductVariant::slug.eq(&new_slug)
-                        & ProductVariant::id.ne(variant.id),
-                )
-                .exists()
-                .await?;
-            if exists {
-                return Err(invalid_field("slug", "Variant slug already exists for this product."));
-            }
-            update_model!(variant { slug: &new_slug }).await?;
-            new_slug
-        }
-        _ => variant.slug.clone(),
-    };
-
     let spec_overrides = match form.spec_overrides {
-        Some(raw) => parse_json_object(raw, "spec_overrides")?,
-        None => variant.spec_overrides,
+        Some(raw) => Some(parse_json_object(raw, "spec_overrides")?),
+        None => None,
     };
 
-    upsert_variant(
+    let sku = match form.sku {
+        Sometimes::Missing => None,
+        Sometimes::Present(value) => Some(clean_opt(value)),
+    };
+    let gtin = match form.gtin {
+        Sometimes::Missing => None,
+        Sometimes::Present(value) => Some(clean_opt(value)),
+    };
+
+    update_variant_by_id(
         &product,
-        VariantInput {
-            slug: target_slug,
-            label: clean_opt(form.label).unwrap_or(variant.label),
-            sku: clean_opt(form.sku).or(variant.sku),
-            gtin: clean_opt(form.gtin).or(variant.gtin),
-            is_default: form.is_default.unwrap_or(variant.is_default),
-            base_price_usd_cents: form.base_price_usd_cents.unwrap_or(variant.base_price_usd_cents),
+        variant.id,
+        UpdateVariantByIdInput {
+            slug: clean_opt(form.slug),
+            label: clean_opt(form.label),
+            sku,
+            gtin,
+            is_default: form.is_default,
+            base_price_usd_cents: form.base_price_usd_cents,
             spec_overrides,
-            sort_order: form.sort_order.unwrap_or(variant.sort_order),
+            sort_order: form.sort_order,
             regional_prices: map_regional_prices(form.regional_prices),
         },
     )
     .await
-    .map_err(|err| error_on_field("label", err))?;
+    .map_err(|err| error_on_field("slug", err))?;
 
     recompute_category_scores(product.category_id).await?;
     inertia::flash("toast", "Variant updated.")?;

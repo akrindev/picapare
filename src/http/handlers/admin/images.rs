@@ -148,14 +148,21 @@ pub async fn update_item(
 
     let next_alt = form.alt_text.map(Into::into).unwrap_or(image.alt_text.clone());
     let next_sort = form.sort_order.unwrap_or(image.sort_order);
-    let next_primary = form.is_primary.unwrap_or(image.is_primary);
 
-    update_model!(image {
-        alt_text: next_alt,
-        sort_order: next_sort,
-        is_primary: next_primary,
-    })
-    .await?;
+    if form.is_primary == Some(false) {
+        update_model!(image {
+            alt_text: next_alt,
+            sort_order: next_sort,
+            is_primary: false,
+        })
+        .await?;
+    } else {
+        update_model!(image {
+            alt_text: next_alt,
+            sort_order: next_sort,
+        })
+        .await?;
+    }
 
     inertia::flash("toast", "Image updated.")?;
 

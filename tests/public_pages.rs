@@ -837,7 +837,7 @@ async fn search_api_and_blog_category_tag_pages_work(app: Application) -> larave
             status: Some(BlogStatus::Published),
             related_category_slug: Some("laptops".to_owned()),
             related_product_ids: vec![p1.id],
-            tag_slugs: vec!["benchmarks".to_owned()],
+            tag_slugs: Some(vec!["benchmarks".to_owned()]),
             ..Default::default()
         },
     )
@@ -850,7 +850,7 @@ async fn search_api_and_blog_category_tag_pages_work(app: Application) -> larave
             title: localized("Draft Post", "Draf", "下書き", "مسودة"),
             body_markdown: localized("Hidden", "Tersembunyi", "非公開", "مخفي"),
             status: Some(BlogStatus::Draft),
-            tag_slugs: vec!["benchmarks".to_owned()],
+            tag_slugs: Some(vec!["benchmarks".to_owned()]),
             ..Default::default()
         },
     )

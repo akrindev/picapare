@@ -2,9 +2,12 @@ use std::collections::HashMap;
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::Sometimes;
 use serde_json::json;
 
-use crate::actions::comparisons::{ComparisonItem, ComparisonItemInput, resolve_and_upsert_featured};
+use crate::actions::comparisons::{
+    ComparisonItem, ComparisonItemInput, resolve_and_upsert_featured, update_featured_by_id,
+};
 use crate::http::handlers::admin::{LocalizedTextInput, clean_opt, error_on_field};
 use crate::models::{AdminPolicy, Category, Comparison, Locale, Product, ProductVariant};
 
@@ -41,9 +44,10 @@ pub struct UpdateComparisonInput {
     pub category_slug: Option<String>,
     #[validate(max_length(120))]
     pub short_slug: Option<String>,
-    pub title: Option<LocalizedTextInput>,
     #[serde(default)]
-    pub items: Vec<ComparisonItemFormInput>,
+    pub title: Sometimes<Option<LocalizedTextInput>>,
+    #[serde(default)]
+    pub items: Sometimes<Vec<ComparisonItemFormInput>>,
     pub is_featured: Option<bool>,
 }
 
@@ -178,30 +182,26 @@ pub async fn store(Valid(form): Valid<StoreComparisonInput>) -> laravel::Result<
 }
 
 pub async fn update(comparison: Comparison, Valid(form): Valid<UpdateComparisonInput>) -> laravel::Result<Redirect> {
-    let current_category = Category::find_or_fail(comparison.category_id).await?;
-    let category_slug = clean_opt(form.category_slug).unwrap_or(current_category.slug);
-    let short_slug = clean_opt(form.short_slug).or(Some(comparison.short_slug));
-    let title = form.title.map(Into::into).or(comparison.title);
-    let is_featured = form.is_featured.unwrap_or(comparison.is_featured);
-
-    let items: Vec<ComparisonItemInput> = if form.items.is_empty() {
-        let existing: Vec<ComparisonItem> = serde_json::from_value(comparison.items).unwrap_or_default();
-        existing
-            .into_iter()
-            .map(|item| ComparisonItemInput {
-                product_id: Some(item.product_id),
-                product_slug: None,
-                variant_id: item.variant_id,
-                variant_slug: None,
-            })
-            .collect()
-    } else {
-        map_items(form.items)
+    let category_slug = clean_opt(form.category_slug);
+    let title = match form.title {
+        Sometimes::Missing => None,
+        Sometimes::Present(value) => Some(value.map(Into::into)),
+    };
+    let mapped_items = match form.items {
+        Sometimes::Missing => None,
+        Sometimes::Present(raw) => Some(map_items(raw)),
     };
 
-    resolve_and_upsert_featured(&category_slug, short_slug, title, &items, is_featured)
-        .await
-        .map_err(|err| error_on_field("items", err))?;
+    update_featured_by_id(
+        comparison.id,
+        category_slug.as_deref(),
+        clean_opt(form.short_slug),
+        title,
+        mapped_items.as_deref(),
+        form.is_featured,
+    )
+    .await
+    .map_err(|err| error_on_field("items", err))?;
 
     inertia::flash("toast", "Comparison updated.")?;
 

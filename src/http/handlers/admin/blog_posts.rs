@@ -82,7 +82,7 @@ pub struct UpdateBlogPostInput {
     #[serde(default)]
     pub related_comparison_slug: Sometimes<Option<String>>,
     #[serde(default)]
-    pub tag_slugs: Vec<String>,
+    pub tag_slugs: Sometimes<Vec<String>>,
 }
 
 pub async fn index(Query(filters): Query<BlogFilters>) -> laravel::Result<Page> {
@@ -191,9 +191,14 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<StoreBlogPostInput>,
 ) -> laravel::Result<Redirect> {
+    let slug = form.slug.trim().to_owned();
+    if BlogPost::query().filter(BlogPost::slug.eq(&slug)).exists().await? {
+        return Err(invalid_field("slug", "A blog post with this slug already exists."));
+    }
+
     let disk = laravel::config().section::<Picapare>().media_disk.clone();
     let cover_image_url = resolve_cover_url(
-        &form.slug,
+        &slug,
         form.cover_file,
         form.cover_source_url,
         clean_opt(form.cover_image_url),
@@ -204,7 +209,7 @@ pub async fn store(
     let post = upsert_post(
         user.id,
         UpsertBlogPostInput {
-            slug: form.slug,
+            slug,
             blog_category_slug: form.blog_category_slug,
             title: form.title.into_localized(),
             excerpt: form.excerpt.into_localized(),
@@ -216,7 +221,7 @@ pub async fn store(
             related_category_slug: clean_opt(form.related_category_slug),
             related_product_ids: form.related_product_ids,
             related_comparison_slug: clean_opt(form.related_comparison_slug),
-            tag_slugs: form.tag_slugs,
+            tag_slugs: Some(form.tag_slugs),
         },
     )
     .await
@@ -307,6 +312,11 @@ pub async fn update(post: BlogPost, Valid(form): Valid<UpdateBlogPostInput>) -> 
         Sometimes::Present(value) => clean_opt(value),
     };
 
+    let tag_slugs = match form.tag_slugs {
+        Sometimes::Missing => None,
+        Sometimes::Present(tags) => Some(tags),
+    };
+
     let updated = upsert_post(
         post.author_id,
         UpsertBlogPostInput {
@@ -322,7 +332,7 @@ pub async fn update(post: BlogPost, Valid(form): Valid<UpdateBlogPostInput>) -> 
             related_category_slug,
             related_product_ids: form.related_product_ids.unwrap_or(current_related_product_ids),
             related_comparison_slug,
-            tag_slugs: form.tag_slugs,
+            tag_slugs,
         },
     )
     .await

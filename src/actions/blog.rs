@@ -47,7 +47,7 @@ pub struct UpsertBlogPostInput {
     #[serde(default)]
     pub related_comparison_slug: Option<String>,
     #[serde(default)]
-    pub tag_slugs: Vec<String>,
+    pub tag_slugs: Option<Vec<String>>,
 }
 
 pub async fn upsert_category(input: UpsertBlogCategoryInput) -> laravel::Result<BlogCategory> {
@@ -102,6 +102,88 @@ pub async fn upsert_tag(input: UpsertBlogTagInput) -> laravel::Result<BlogTag> {
     }
 }
 
+pub async fn update_category_by_id(
+    id: u64,
+    slug: Option<String>,
+    name: Option<LocalizedText>,
+    description: Option<LocalizedText>,
+    sort_order: Option<i32>,
+) -> laravel::Result<BlogCategory> {
+    db::transaction(async |_| {
+        let mut category = BlogCategory::find_or_fail(id).await?;
+        let next_slug = slug
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| category.slug.clone());
+        let next_name = name.unwrap_or_else(|| category.name.clone());
+        let next_description = description.unwrap_or_else(|| category.description.clone());
+        let next_sort_order = sort_order.unwrap_or(category.sort_order);
+
+        if next_name.resolve(Locale::En).is_empty() {
+            return Err(laravel::Error::msg("blog category name cannot be empty"));
+        }
+
+        if next_slug != category.slug {
+            let exists = BlogCategory::query()
+                .filter(BlogCategory::slug.eq(&next_slug) & BlogCategory::id.ne(category.id))
+                .exists()
+                .await?;
+            if exists {
+                return Err(laravel::Error::msg("Blog category slug is already taken."));
+            }
+        }
+
+        update!(category {
+            slug: next_slug,
+            name: next_name,
+            description: next_description,
+            sort_order: next_sort_order,
+        })
+        .await?;
+
+        Ok(category)
+    })
+    .await
+}
+
+pub async fn update_tag_by_id(id: u64, slug: Option<String>, name: Option<LocalizedText>) -> laravel::Result<BlogTag> {
+    db::transaction(async |_| {
+        let mut tag = BlogTag::find_or_fail(id).await?;
+        let next_slug = slug
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| tag.slug.clone());
+        let next_name = name.unwrap_or_else(|| tag.name.clone());
+
+        if next_name.resolve(Locale::En).is_empty() {
+            return Err(laravel::Error::msg("blog tag name cannot be empty"));
+        }
+
+        if next_slug != tag.slug {
+            let exists = BlogTag::query()
+                .filter(BlogTag::slug.eq(&next_slug) & BlogTag::id.ne(tag.id))
+                .exists()
+                .await?;
+            if exists {
+                return Err(laravel::Error::msg("Blog tag slug is already taken."));
+            }
+        }
+
+        update!(tag {
+            slug: next_slug,
+            name: next_name,
+        })
+        .await?;
+
+        Ok(tag)
+    })
+    .await
+}
+
 pub async fn upsert_post(author_id: u64, input: UpsertBlogPostInput) -> laravel::Result<BlogPost> {
     let slug = input.slug.trim();
     let blog_category_slug = input.blog_category_slug.trim();
@@ -152,20 +234,26 @@ pub async fn upsert_post(author_id: u64, input: UpsertBlogPostInput) -> laravel:
         }
     }
 
-    let mut tag_ids = Vec::new();
-    let mut seen_tags = BTreeSet::new();
-    for raw_tag in &input.tag_slugs {
-        let tag_slug = raw_tag.trim();
-        if tag_slug.is_empty() || !seen_tags.insert(tag_slug.to_owned()) {
-            continue;
+    let tag_ids = match &input.tag_slugs {
+        Some(raw_tags) => {
+            let mut ids = Vec::new();
+            let mut seen_tags = BTreeSet::new();
+            for raw_tag in raw_tags {
+                let tag_slug = raw_tag.trim();
+                if tag_slug.is_empty() || !seen_tags.insert(tag_slug.to_owned()) {
+                    continue;
+                }
+                let tag = BlogTag::query()
+                    .filter(BlogTag::slug.eq(tag_slug))
+                    .first()
+                    .await?
+                    .ok_or_else(|| laravel::Error::msg(format!("unknown blog tag `{tag_slug}`")))?;
+                ids.push(tag.id);
+            }
+            Some(ids)
         }
-        let tag = BlogTag::query()
-            .filter(BlogTag::slug.eq(tag_slug))
-            .first()
-            .await?
-            .ok_or_else(|| laravel::Error::msg(format!("unknown blog tag `{tag_slug}`")))?;
-        tag_ids.push(tag.id);
-    }
+        None => None,
+    };
 
     let cover_image_url = input
         .cover_image_url
@@ -234,12 +322,12 @@ pub async fn upsert_post(author_id: u64, input: UpsertBlogPostInput) -> laravel:
             .await?
         };
 
-        if !input.tag_slugs.is_empty() {
+        if let Some(ids) = tag_ids {
             db::table("blog_post_tag")
                 .filter(col("blog_post_id").eq(post.id))
                 .delete()
                 .await?;
-            for tag_id in tag_ids {
+            for tag_id in ids {
                 db::table("blog_post_tag")
                     .insert(values! {
                         blog_post_id: post.id,

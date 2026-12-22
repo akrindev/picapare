@@ -2,14 +2,13 @@ use std::collections::HashMap;
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::storage;
 use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
 use crate::actions::catalog::overall_score;
-use crate::actions::media::image_url;
-use crate::actions::products::{UpsertProductInput, upsert_product};
+use crate::actions::media::{delete_unreferenced_blob, image_url};
+use crate::actions::products::{UpdateProductByIdInput, UpsertProductInput, update_product_by_id, upsert_product};
 use crate::actions::scoring::recompute_category_scores;
 use crate::http::handlers::admin::{
     LocalizedTextInput, clean_opt, error_on_field, invalid_field, parse_json_object, product_error_field,
@@ -228,14 +227,40 @@ pub async fn create() -> laravel::Result<Page> {
 pub async fn store(Valid(form): Valid<StoreProductInput>) -> laravel::Result<Redirect> {
     let base_specs = parse_json_object(form.base_specs, "base_specs")?;
     let spec_provenance = parse_json_object(form.spec_provenance, "spec_provenance")?;
+    let canonical_key = form.canonical_key.trim().to_owned();
+    let gtin = clean_opt(form.gtin);
+    let slug = clean_opt(form.slug);
+
+    if Product::query()
+        .filter(Product::canonical_key.eq(&canonical_key))
+        .exists()
+        .await?
+    {
+        return Err(invalid_field(
+            "canonical_key",
+            "A product with this canonical key already exists.",
+        ));
+    }
+
+    if let Some(ref gtin_val) = gtin
+        && Product::query().filter(Product::gtin.eq(gtin_val)).exists().await?
+    {
+        return Err(invalid_field("gtin", "A product with this GTIN already exists."));
+    }
+
+    if let Some(ref slug_val) = slug
+        && Product::query().filter(Product::slug.eq(slug_val)).exists().await?
+    {
+        return Err(invalid_field("slug", "A product with this slug already exists."));
+    }
 
     let product = upsert_product(UpsertProductInput {
         category_slug: form.category_slug,
         brand_slug: form.brand_slug,
         brand_name: clean_opt(form.brand_name),
-        slug: clean_opt(form.slug),
-        canonical_key: form.canonical_key,
-        gtin: clean_opt(form.gtin),
+        slug,
+        canonical_key,
+        gtin,
         model_code: form.model_code,
         name: form.name,
         summary: form.summary.into_localized(),
@@ -409,37 +434,6 @@ pub async fn edit(product: Product) -> laravel::Result<Page> {
 }
 
 pub async fn update(product: Product, Valid(form): Valid<UpdateProductInput>) -> laravel::Result<Redirect> {
-    let current_category = Category::find_or_fail(product.category_id).await?;
-    let current_brand = Brand::find_or_fail(product.brand_id).await?;
-
-    if let Some(requested_key) = clean_opt(form.canonical_key)
-        && requested_key != product.canonical_key
-    {
-        return Err(invalid_field(
-            "canonical_key",
-            "Canonical key cannot be changed on an existing product.",
-        ));
-    }
-
-    let next_gtin = match form.gtin {
-        Sometimes::Missing => product.gtin.clone(),
-        Sometimes::Present(raw) => {
-            let cleaned = clean_opt(raw);
-            if let Some(ref gtin_val) = cleaned
-                && product.gtin.as_deref() != Some(gtin_val.as_str())
-            {
-                let exists = Product::query()
-                    .filter(Product::gtin.eq(gtin_val) & Product::id.ne(product.id))
-                    .exists()
-                    .await?;
-                if exists {
-                    return Err(invalid_field("gtin", "GTIN is already assigned to another product."));
-                }
-            }
-            cleaned
-        }
-    };
-
     let base_specs = match form.base_specs {
         Some(raw) => parse_json_object(raw, "base_specs")?,
         None => Value::Object(serde_json::Map::new()),
@@ -449,29 +443,35 @@ pub async fn update(product: Product, Valid(form): Valid<UpdateProductInput>) ->
         None => Value::Object(serde_json::Map::new()),
     };
 
-    let next_release_date = match form.release_date {
-        Sometimes::Missing => product.release_date,
-        Sometimes::Present(date) => date,
+    let gtin = match form.gtin {
+        Sometimes::Missing => None,
+        Sometimes::Present(raw) => Some(clean_opt(raw)),
+    };
+    let release_date = match form.release_date {
+        Sometimes::Missing => None,
+        Sometimes::Present(date) => Some(date),
     };
 
     let old_category_id = product.category_id;
-    let updated = upsert_product(UpsertProductInput {
-        category_slug: clean_opt(form.category_slug).unwrap_or(current_category.slug),
-        brand_slug: clean_opt(form.brand_slug).unwrap_or(current_brand.slug),
-        brand_name: clean_opt(form.brand_name).or(Some(current_brand.name)),
-        slug: clean_opt(form.slug).or(Some(product.slug)),
-        canonical_key: product.canonical_key,
-        gtin: next_gtin,
-        model_code: clean_opt(form.model_code).unwrap_or(product.model_code),
-        name: clean_opt(form.name).unwrap_or(product.name),
-        summary: form.summary.map(Into::into).unwrap_or(product.summary),
-        release_date: next_release_date,
-        status: form.status.or(Some(product.status)),
-        base_specs,
-        spec_provenance,
-        benchmarks: Vec::new(),
-        lock_edited_fields: true,
-    })
+    let updated = update_product_by_id(
+        product.id,
+        UpdateProductByIdInput {
+            category_slug: clean_opt(form.category_slug),
+            brand_slug: clean_opt(form.brand_slug),
+            brand_name: clean_opt(form.brand_name),
+            slug: clean_opt(form.slug),
+            canonical_key: clean_opt(form.canonical_key),
+            gtin,
+            model_code: clean_opt(form.model_code),
+            name: clean_opt(form.name),
+            summary: form.summary.map(Into::into),
+            release_date,
+            status: form.status,
+            base_specs,
+            spec_provenance,
+            lock_edited_fields: true,
+        },
+    )
     .await
     .map_err(|err| error_on_field(product_error_field(&err), err))?;
 
@@ -499,13 +499,7 @@ pub async fn destroy(product: Product) -> laravel::Result<Redirect> {
     recompute_category_scores(category_id).await?;
 
     for (disk_name, path) in image_blobs {
-        let still_used = ProductImage::query()
-            .filter(ProductImage::storage_disk.eq(&disk_name) & ProductImage::path_or_url.eq(&path))
-            .exists()
-            .await?;
-        if !still_used && let Ok(disk) = storage::disk(&disk_name) {
-            let _ = disk.delete(&path).await;
-        }
+        let _ = delete_unreferenced_blob(&disk_name, &path).await;
     }
 
     inertia::flash("toast", "Product deleted.")?;

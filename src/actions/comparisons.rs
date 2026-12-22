@@ -74,6 +74,108 @@ pub async fn resolve_and_upsert_featured(
     is_featured: bool,
 ) -> laravel::Result<Comparison> {
     let category = load_comparable_category(category_slug).await?;
+    let items = resolve_items_for_category(&category, raw_items).await?;
+
+    save_comparison(category.id, &items, short_slug, title, is_featured).await
+}
+
+pub async fn update_featured_by_id(
+    comparison_id: u64,
+    category_slug: Option<&str>,
+    short_slug: Option<String>,
+    title: Option<Option<LocalizedText>>,
+    raw_items: Option<&[ComparisonItemInput]>,
+    is_featured: Option<bool>,
+) -> laravel::Result<Comparison> {
+    db::transaction(async |_| {
+        let mut row = Comparison::find_or_fail(comparison_id).await?;
+        let category = match category_slug.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(slug) => load_comparable_category(slug).await?,
+            None => {
+                let current = Category::find_or_fail(row.category_id).await?;
+                if !current.is_comparable {
+                    return Err(laravel::Error::msg(format!(
+                        "category `{}` is not a comparable leaf category",
+                        current.slug
+                    )));
+                }
+                current
+            }
+        };
+
+        let resolved_items = match raw_items {
+            Some(raw) => resolve_items_for_category(&category, raw).await?,
+            None => {
+                let existing: Vec<ComparisonItem> = serde_json::from_value(row.items.clone()).unwrap_or_default();
+                let mapped: Vec<ComparisonItemInput> = existing
+                    .into_iter()
+                    .map(|item| ComparisonItemInput {
+                        product_id: Some(item.product_id),
+                        product_slug: None,
+                        variant_id: item.variant_id,
+                        variant_slug: None,
+                    })
+                    .collect();
+                resolve_items_for_category(&category, &mapped).await?
+            }
+        };
+
+        let items_hash = compute_items_hash(category.id, &resolved_items);
+        let hash_conflict = Comparison::query()
+            .filter(Comparison::items_hash.eq(&items_hash) & Comparison::id.ne(row.id))
+            .exists()
+            .await?;
+        if hash_conflict {
+            return Err(laravel::Error::msg(
+                "Another comparison already exists for these items.",
+            ));
+        }
+
+        let next_slug = short_slug
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| row.short_slug.clone());
+        if next_slug != row.short_slug {
+            let slug_conflict = Comparison::query()
+                .filter(Comparison::short_slug.eq(&next_slug) & Comparison::id.ne(row.id))
+                .exists()
+                .await?;
+            if slug_conflict {
+                return Err(laravel::Error::msg(format!(
+                    "short_slug `{next_slug}` is already assigned to another comparison"
+                )));
+            }
+        }
+
+        let next_title = match title {
+            Some(value) => value,
+            None => row.title.clone(),
+        };
+        let next_featured = is_featured.unwrap_or(row.is_featured);
+        let serialized_items = serde_json::to_value(&resolved_items)
+            .map_err(|err| laravel::Error::msg(format!("failed to serialize comparison items: {err}")))?;
+
+        update!(row {
+            category_id: category.id,
+            short_slug: next_slug,
+            items_hash,
+            items: serialized_items,
+            title: next_title,
+            is_featured: next_featured,
+        })
+        .await?;
+
+        Ok(row)
+    })
+    .await
+}
+
+async fn resolve_items_for_category(
+    category: &Category,
+    raw_items: &[ComparisonItemInput],
+) -> laravel::Result<Vec<ComparisonItem>> {
     validate_item_count(raw_items.len())?;
 
     let mut items = Vec::with_capacity(raw_items.len());
@@ -131,7 +233,7 @@ pub async fn resolve_and_upsert_featured(
         });
     }
 
-    save_comparison(category.id, &items, short_slug, title, is_featured).await
+    Ok(items)
 }
 
 pub async fn find_or_create_shared(

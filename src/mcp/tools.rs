@@ -207,7 +207,7 @@ pub fn tool_definitions() -> Vec<Value> {
                     "related_category_slug": { "type": ["string", "null"], "description": "Optional linked catalog category slug." },
                     "related_product_ids": { "type": "array", "items": { "type": "integer" }, "description": "Linked product IDs rendered as cards below the article." },
                     "related_comparison_slug": { "type": ["string", "null"], "description": "Optional linked comparison short_slug." },
-                    "tag_slugs": { "type": "array", "items": { "type": "string" }, "description": "Existing blog_tags slugs (non-empty replaces post tags)." }
+                    "tag_slugs": { "type": "array", "items": { "type": "string" }, "description": "Existing blog_tags slugs (empty array clears all tags; omit to keep existing tags)." }
                 },
                 "additionalProperties": false
             }
