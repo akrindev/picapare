@@ -1,1 +1,10 @@
-pub mod welcome;
+pub mod admin;
+pub mod blog_posts;
+pub mod categories;
+pub mod comparisons;
+pub mod home;
+pub mod mcp;
+pub mod preferences;
+pub mod products;
+pub mod search;
+pub mod shared_comparisons;

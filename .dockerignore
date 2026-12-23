@@ -1,0 +1,14 @@
+target/
+node_modules/
+.git/
+.worktrees/
+.superpowers/
+.env
+.env.*
+!.env.example
+storage/app/*.sqlite*
+storage/logs/*.log
+public/build/
+public/hot
+bootstrap/ssr/
+.DS_Store

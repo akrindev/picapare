@@ -6,9 +6,130 @@
 @source not '../../storage';
 @source not '../../target';
 
+@custom-variant dark (&:is(.dark *));
+
 @theme {
     --font-sans:
-        'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
-    --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+        'Instrument Sans', 'IBM Plex Sans Arabic', 'Noto Sans JP', ui-sans-serif, system-ui, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-serif: 'Instrument Serif', 'IBM Plex Sans Arabic', 'Noto Sans JP', ui-serif, Georgia, serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --radius: 0px;
+    --radius-sm: 0px;
+    --radius-md: 0px;
+    --radius-lg: 0px;
+    --radius-xl: 0px;
+    --radius-2xl: 0px;
+    --radius-full: 0px;
+
+    --color-canvas: var(--background);
+    --color-surface: var(--card);
+    --color-ink: var(--foreground);
+    --color-rust: #d94e2a;
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+}
+
+:root {
+    --radius: 0px;
+    --background: #f7f7f5;
+    --foreground: #141413;
+    --card: #ffffff;
+    --card-foreground: #141413;
+    --popover: #ffffff;
+    --popover-foreground: #141413;
+    --primary: #d94e2a;
+    --primary-foreground: #ffffff;
+    --secondary: #efefeb;
+    --secondary-foreground: #141413;
+    --muted: #efefeb;
+    --muted-foreground: #5c5c56;
+    --accent: #efefeb;
+    --accent-foreground: #141413;
+    --destructive: #b91c1c;
+    --destructive-foreground: #ffffff;
+    --border: #d8d8d2;
+    --input: #d8d8d2;
+    --ring: #d94e2a;
+    --chart-1: #d94e2a;
+    --chart-2: #1d4ed8;
+    --chart-3: #0f766e;
+    --chart-4: #b45309;
+    --chart-5: #4f46e5;
+}
+
+.dark {
+    --radius: 0px;
+    --background: #0c0c0b;
+    --foreground: #eeeeec;
+    --card: #141413;
+    --card-foreground: #eeeeec;
+    --popover: #141413;
+    --popover-foreground: #eeeeec;
+    --primary: #d94e2a;
+    --primary-foreground: #ffffff;
+    --secondary: #1e1e1c;
+    --secondary-foreground: #eeeeec;
+    --muted: #1e1e1c;
+    --muted-foreground: #9f9f98;
+    --accent: #1e1e1c;
+    --accent-foreground: #eeeeec;
+    --destructive: #ef4444;
+    --destructive-foreground: #0c0c0b;
+    --border: #2b2b28;
+    --input: #2b2b28;
+    --ring: #d94e2a;
+    --chart-1: #e05a37;
+    --chart-2: #60a5fa;
+    --chart-3: #2dd4bf;
+    --chart-4: #f59e0b;
+    --chart-5: #818cf8;
+}
+
+@layer base {
+    * {
+        border-color: var(--border);
+        border-radius: 0px;
+    }
+
+    html {
+        background-color: var(--background);
+        color: var(--foreground);
+    }
+
+    html:lang(ar) {
+        --font-sans: 'IBM Plex Sans Arabic', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+    }
+
+    html:lang(ja) {
+        --font-sans: 'Noto Sans JP', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+    }
+
+    [dir='rtl'] .rtl-mirror {
+        transform: scaleX(-1);
+    }
 }
