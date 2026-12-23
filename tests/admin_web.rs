@@ -197,6 +197,35 @@ async fn admin_login_throttles_after_five_failed_attempts(app: Application) -> l
 }
 
 #[laravel::test]
+async fn admin_login_redirects_to_https_behind_a_trusted_proxy(app: Application) -> laravel::Result<()> {
+    let admin = create!(User::factory().admin() {
+        email: "admin@example.com",
+        password: "secret-password",
+    })
+    .await?;
+
+    // Traefik terminates TLS and calls the app over plain HTTP from the Docker
+    // network, describing the original request in X-Forwarded-* headers.
+    let login = app
+        .post("/admin/login")
+        .from("/admin/login")
+        .with_ip([172, 18, 0, 4])
+        .header("x-forwarded-for", "203.0.113.7")
+        .header("x-forwarded-proto", "https")
+        .form([("email", admin.email.as_str()), ("password", "secret-password")])
+        .await;
+
+    login.assert_authenticated_as(&admin);
+    let location = login.header("location").expect("login redirects");
+    assert!(
+        location.starts_with("https://") && location.ends_with("/admin"),
+        "expected an https redirect to /admin, got {location}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_benchmark(
     app: Application,
 ) -> laravel::Result<()> {
