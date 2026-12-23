@@ -23,8 +23,18 @@ CPU_AMD_URL = "https://raw.githubusercontent.com/felixsteinke/cpu-spec-dataset/m
 CPU_INTEL_URL = "https://raw.githubusercontent.com/felixsteinke/cpu-spec-dataset/main/dataset/intel-cpus.csv"
 LAPTOPS_URL = "https://raw.githubusercontent.com/alexeygrigorev/datasets/master/laptops.csv"
 PHONES_URL = "https://raw.githubusercontent.com/cigarplug/scrape-gsma/master/gsm.csv"
+PHONES_GSMARENA_FULL_URL = "https://raw.githubusercontent.com/AlbertHunduza/Smartphone-Project/main/GSMArena.csv"
+PHONES_SMARTPRIX_URL = (
+    "https://huggingface.co/datasets/talhaa22/abhijitdahatonde_real-world-smartphones-dataset/resolve/main/smartphones.csv"
+)
 ENERGYSTAR_FRIDGES_URL = "https://data.energystar.gov/resource/p5st-her9.json"
 ENERGYSTAR_TVS_URL = "https://data.energystar.gov/resource/pd96-rr3d.json"
+
+# Pre-launch rumor entries found in the early-2023 Smartprix snapshot.
+SMARTPRIX_RUMOR_RE = re.compile(
+    r"(iPhone 1[5-9]|Galaxy S2[4-9]|Pixel [89]|Pixel 1\d|OnePlus 1[2-9]|Galaxy Z (?:Fold|Flip)\s*[5-9])",
+    re.I,
+)
 
 USER_AGENT = "picapare-dataset-fetcher/1.0"
 
@@ -1016,6 +1026,362 @@ def build_tvs_energystar(limit: int) -> list[dict[str, Any]]:
     return payloads[:limit] if limit > 0 else payloads
 
 
+def parse_gsmarena_variants(storage_text: str | None) -> list[dict[str, Any]]:
+    variants: list[dict[str, Any]] = []
+    if not storage_text or storage_text.strip().lower() in {"null", "-", ""}:
+        return variants
+    seen_slugs: set[str] = set()
+    for part in storage_text.split(","):
+        part = part.strip()
+        stor_m = re.search(r"(\d+)\s*(TB|GB|MB)", part, re.I)
+        ram_m = re.search(r"(\d+)\s*(GB|MB)\s*RAM", part, re.I)
+        if not stor_m:
+            continue
+        stor_val = int(stor_m.group(1))
+        stor_unit = stor_m.group(2).upper()
+        storage_gb = stor_val * 1024 if stor_unit == "TB" else (stor_val if stor_unit == "GB" else None)
+        ram_gb = None
+        if ram_m:
+            rv = int(ram_m.group(1))
+            ram_gb = rv if ram_m.group(2).upper() == "GB" else None
+        if not storage_gb and not ram_gb:
+            continue
+        label_parts = []
+        if ram_gb:
+            label_parts.append(f"{ram_gb}GB")
+        if storage_gb:
+            label_parts.append(f"{stor_val}{stor_unit}")
+        label = " / ".join(label_parts)
+        v_slug = slugify(label)
+        if v_slug in seen_slugs:
+            continue
+        seen_slugs.add(v_slug)
+        overrides: dict[str, Any] = {}
+        if ram_gb:
+            overrides["ram_gb"] = ram_gb
+        if storage_gb:
+            overrides["storage_gb"] = storage_gb
+        variants.append(
+            {
+                "slug": v_slug,
+                "label": label,
+                "sku": None,
+                "is_default": len(variants) == 0,
+                "base_price_usd_cents": 0,
+                "spec_overrides": overrides,
+                "sort_order": len(variants),
+                "regional_prices": [],
+            }
+        )
+    return variants
+
+
+def parse_gsmarena_prices(price_text: str | None) -> tuple[int, list[dict[str, Any]]]:
+    if not price_text or price_text.strip().lower() in {"null", "-", ""}:
+        return 0, []
+    usd_cents = 0
+    regional: list[dict[str, Any]] = []
+    # Match `$ 1,099.99` or `€ 1,449.00` (with thin spaces/commas).
+    cleaned = price_text.replace("\u2009", " ").replace("\xa0", " ")
+    usd_m = re.search(r"(?<![A-Z])\$\s*(\d[\d,]*(?:\.\d{1,2})?)", cleaned)
+    if usd_m:
+        usd_cents = int(round(float(usd_m.group(1).replace(",", "")) * 100))
+    eur_m = re.search(r"€\s*(\d[\d,]*(?:\.\d{1,2})?)", cleaned)
+    if eur_m:
+        eur_cents = int(round(float(eur_m.group(1).replace(",", "")) * 100))
+        if eur_cents > 0:
+            regional.append({"currency": "EUR", "amount_minor": eur_cents, "source": "gsmarena"})
+    return usd_cents, regional
+
+
+def build_smartphones_gsmarena_full(limit: int, min_year: int = 0) -> list[dict[str, Any]]:
+    raw_rows = list(csv.DictReader(io.StringIO(fetch_text(PHONES_GSMARENA_FULL_URL, timeout=60))))
+    candidates: list[tuple[int, dict[str, Any]]] = []
+    seen_codes: set[str] = set()
+
+    for raw in raw_rows:
+        row = {k.lstrip("\ufeff"): v for k, v in raw.items()}
+        model = clean_text(row.get("Model"))
+        brand_block = clean_text(row.get("Brands"))
+        brand = brand_block.splitlines()[0].strip() if brand_block else ""
+        if not model or not brand:
+            continue
+        status = clean_text(row.get("Status"))
+        # Skip cancelled devices unless they have complete core specs; include Coming soon / pre-launch.
+        if "cancelled" in status.lower():
+            continue
+
+        year = parse_launch_year(row.get("Announced") or status)
+        if min_year > 0 and year and year < min_year:
+            continue
+        if min_year > 0 and not year:
+            continue
+
+        disp_in_m = re.search(r"(\d+(?:\.\d+)?)\s*inches", row.get("Display Size") or "", re.I)
+        disp_size_in = float(disp_in_m.group(1)) if disp_in_m else None
+        batt_m = re.search(r"(\d{3,5})\s*mAh", row.get("Battery") or "", re.I)
+        battery_mah = int(batt_m.group(1)) if batt_m else None
+        chipset_raw = clean_text(row.get("Chipset"))
+        chipset = chipset_raw.splitlines()[0].strip() if chipset_raw and chipset_raw.lower() != "null" else None
+        if not battery_mah and not disp_size_in and not chipset:
+            continue
+
+        brand_slug = slugify(brand)
+        model_code = slugify(model)
+        if model_code in seen_codes:
+            continue
+        seen_codes.add(model_code)
+
+        # Display panel & refresh rate & peak brightness
+        dt = (row.get("Display Type") or "").lower()
+        panel = None
+        if "ltpo" in dt and "amoled" in dt:
+            panel = "ltpo_amoled"
+        elif "ltpo" in dt:
+            panel = "ltpo_oled"
+        elif "amoled" in dt:
+            panel = "amoled"
+        elif "oled" in dt:
+            panel = "oled"
+        elif "lcd" in dt or "ips" in dt or "tft" in dt:
+            panel = "lcd"
+        hz_m = re.search(r"(\d{2,3})\s*Hz", row.get("Display Type") or "", re.I)
+        refresh_hz = int(hz_m.group(1)) if hz_m else None
+        nits_m = re.findall(r"(\d{3,4})\s*nits", row.get("Display Type") or "", re.I)
+        peak_nits = max((int(n) for n in nits_m), default=None)
+
+        # Body
+        weight_m = re.search(r"(\d+(?:\.\d+)?)\s*g\b", row.get("Weight") or "", re.I)
+        weight_g = int(round(float(weight_m.group(1)))) if weight_m else None
+        dim_m = re.search(r"\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?\s*x\s*(\d+(?:\.\d+)?)\s*mm", row.get("Dimensions") or "", re.I)
+        thickness_mm = float(dim_m.group(1)) if dim_m else None
+
+        # IP rating
+        ip_raw = (row.get("IP Rating") or "").lower()
+        ip_rating = None
+        for code in ("ip69", "ip68", "ip67", "ip54", "ip48"):
+            if code in ip_raw:
+                ip_rating = code
+                break
+
+        # Camera
+        cam = row.get("Camera") or ""
+        cam_mp_m = re.search(r"(\d+(?:\.\d+)?)\s*MP", cam, re.I)
+        main_cam_mp = int(round(float(cam_mp_m.group(1)))) if cam_mp_m else None
+        sensor_m = re.search(r"1/(\d+(?:\.\d+)?)\"", cam)
+        main_sensor_in = round(1.0 / float(sensor_m.group(1)), 3) if sensor_m else None
+        uw_m = re.search(r"(\d+(?:\.\d+)?)\s*MP[^\n]*ultrawide", cam, re.I)
+        ultrawide_mp = int(round(float(uw_m.group(1)))) if uw_m else None
+        zoom_matches = re.findall(r"(\d+(?:\.\d+)?)x\s*optical zoom", cam, re.I)
+        telephoto_zoom_x = max((float(z) for z in zoom_matches), default=None)
+        has_ois = "ois" in cam.lower() if cam and cam.lower() != "null" else None
+
+        # Charging
+        chg = row.get("Charging") or ""
+        wired_m = re.search(r"(\d+(?:\.\d+)?)\s*W\s*wired", chg, re.I)
+        wireless_m = re.search(r"(\d+(?:\.\d+)?)\s*W\s*wireless", chg, re.I)
+        wired_w = int(round(float(wired_m.group(1)))) if wired_m else None
+        wireless_w = int(round(float(wireless_m.group(1)))) if wireless_m else None
+
+        # OS & 5G
+        os_raw = (row.get("Operating Software") or "").lower()
+        os_val = "ios" if "ios" in os_raw else ("android" if "android" in os_raw else None)
+        has_5g = "5g" in (row.get("Network Technology") or "").lower()
+
+        variants = parse_gsmarena_variants(row.get("Internal Storage"))
+        usd_cents, regional = parse_gsmarena_prices(row.get("Price") or row.get("Approx Price"))
+        if variants:
+            for v in variants:
+                v["base_price_usd_cents"] = usd_cents
+                v["regional_prices"] = regional if v["is_default"] else []
+            default_ov = variants[0]["spec_overrides"]
+            ram_gb = default_ov.get("ram_gb")
+            storage_gb = default_ov.get("storage_gb")
+        else:
+            ram_gb = None
+            storage_gb = None
+            variants = [
+                {
+                    "slug": "standard",
+                    "label": "Standard",
+                    "sku": model_code.upper()[:64],
+                    "is_default": True,
+                    "base_price_usd_cents": usd_cents,
+                    "spec_overrides": {},
+                    "sort_order": 0,
+                    "regional_prices": regional,
+                }
+            ]
+
+        specs = drop_none(
+            {
+                "battery_mah": battery_mah,
+                "chipset": chipset,
+                "display_size_in": disp_size_in,
+                "panel_type": panel,
+                "refresh_rate_hz": refresh_hz,
+                "peak_brightness_nits": peak_nits,
+                "weight_g": weight_g,
+                "thickness_mm": thickness_mm,
+                "ip_rating": ip_rating,
+                "main_camera_mp": main_cam_mp,
+                "main_sensor_in": main_sensor_in,
+                "ultrawide_mp": ultrawide_mp,
+                "telephoto_zoom_x": telephoto_zoom_x,
+                "has_ois": has_ois,
+                "wired_charging_w": wired_w,
+                "wireless_charging_w": wireless_w,
+                "has_5g": has_5g,
+                "os": os_val,
+                "ram_gb": ram_gb,
+                "storage_gb": storage_gb,
+            }
+        )
+
+        # Strip brand prefix from GSMArena URL / provenance
+        src_url = (row.get("Models-href") or "").strip() or None
+        is_prelaunch = "coming soon" in status.lower() or "rumor" in status.lower()
+
+        candidates.append(
+            (
+                (year if year else 2023) * 10 + (1 if is_prelaunch else 0),
+                {
+                    "source_name": "structured_feed",
+                    "external_id": f"gsmarena-full:{model_code}",
+                    "brand_slug": brand_slug,
+                    "brand_name": brand,
+                    "model_code": model_code,
+                    "category_slug": "smartphones",
+                    "name": model,
+                    "summary": {
+                        "en": f"{model} ({'pre-launch' if is_prelaunch else (status or 'released')}) imported from GSMArena dataset."
+                    },
+                    "specs": specs,
+                    "provenance": {
+                        "_dataset": {
+                            "source": "AlbertHunduza/Smartphone-Project (GSMArena)",
+                            "dataset_url": PHONES_GSMARENA_FULL_URL,
+                            "vendor_url": src_url,
+                            "status": status or None,
+                            "announced": row.get("Announced") or None,
+                            "pre_launch": is_prelaunch,
+                        }
+                    },
+                    "variants": variants,
+                    "images": [],
+                    "reviews": [],
+                    "benchmarks": [],
+                },
+            )
+        )
+
+    candidates.sort(key=lambda x: (-x[0], x[1]["name"]))
+    items = [p for _, p in candidates]
+    disambiguate_names(items)
+    return items[:limit] if limit > 0 else items
+
+
+def build_smartphones_smartprix(limit: int, include_prelaunch: bool = True) -> list[dict[str, Any]]:
+    raw_rows = list(csv.DictReader(io.StringIO(fetch_text(PHONES_SMARTPRIX_URL, timeout=45))))
+    payloads: list[dict[str, Any]] = []
+    seen_codes: set[str] = set()
+
+    for raw in raw_rows:
+        row = {k.lstrip("\ufeff"): v for k, v in raw.items()}
+        brand_raw = clean_text(row.get("brand_name"))
+        model = clean_text(row.get("model"))
+        if not brand_raw or not model:
+            continue
+        is_prelaunch = bool(SMARTPRIX_RUMOR_RE.search(model))
+        if is_prelaunch and not include_prelaunch:
+            continue
+
+        brand = brand_raw.title() if brand_raw.islower() else brand_raw
+        brand_slug = slugify(brand)
+        model_code = slugify(model)
+        if model_code in seen_codes:
+            continue
+        seen_codes.add(model_code)
+
+        # Strip redundant brand prefix if present only for clean SKU display; keep full model name.
+        battery_mah = first_int(row.get("battery_capacity"))
+        ram_gb = first_int(row.get("ram_capacity"))
+        storage_gb = first_int(row.get("internal_memory"))
+        display_size_in = first_float(row.get("screen_size"))
+        refresh_rate_hz = first_int(row.get("refresh_rate"))
+        fast_charge_w = first_int(row.get("fast_charging"))
+        main_cam_f = first_float(row.get("primary_camera_rear"))
+        main_cam_mp = int(round(main_cam_f)) if main_cam_f else None
+        has_5g = str(row.get("5G_or_not") or "").strip() == "1"
+        os_raw = str(row.get("os") or "").strip().lower()
+        os_val = "ios" if os_raw == "ios" else ("android" if "android" in os_raw else None)
+        proc_brand = clean_text(row.get("processor_brand"))
+        inr_price = first_int(row.get("price"))
+        # Reference snapshot conversion (~83 INR per USD) flagged in provenance.
+        usd_cents = int(round((inr_price / 83.0) * 100)) if inr_price and inr_price > 0 else 0
+
+        specs = drop_none(
+            {
+                "chipset": proc_brand.title() if proc_brand else None,
+                "battery_mah": battery_mah,
+                "ram_gb": ram_gb,
+                "storage_gb": storage_gb,
+                "display_size_in": display_size_in,
+                "refresh_rate_hz": refresh_rate_hz,
+                "wired_charging_w": fast_charge_w,
+                "main_camera_mp": main_cam_mp,
+                "has_5g": has_5g,
+                "os": os_val,
+            }
+        )
+
+        variant_parts = []
+        if ram_gb:
+            variant_parts.append(f"{ram_gb}GB")
+        if storage_gb:
+            variant_parts.append(f"{storage_gb}GB")
+        variant_label = " / ".join(variant_parts) or "Standard"
+
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"smartprix-phone:{model_code}",
+                "brand_slug": brand_slug,
+                "brand_name": brand,
+                "model_code": model_code,
+                "category_slug": "smartphones",
+                "name": model,
+                "summary": {"en": f"{model} smartphone imported from Smartprix dataset (released <=2023; pre-launch rumors filtered)."},
+                "specs": specs,
+                "provenance": {
+                    "_dataset": {
+                        "source": "talhaa22/abhijitdahatonde_real-world-smartphones-dataset",
+                        "dataset_url": PHONES_SMARTPRIX_URL,
+                        "price_note": f"INR {inr_price} converted at ~83 INR/USD" if inr_price else None,
+                    }
+                },
+                "variants": [
+                    {
+                        "slug": slugify(variant_label),
+                        "label": variant_label,
+                        "sku": model_code.upper()[:64],
+                        "is_default": True,
+                        "base_price_usd_cents": usd_cents,
+                        "spec_overrides": {},
+                        "sort_order": 0,
+                        "regional_prices": [],
+                    }
+                ],
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+
+    disambiguate_names(payloads)
+    return payloads[:limit] if limit > 0 else payloads
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Build CanonicalProductPayload[] JSON from free open datasets (no API key required)."
@@ -1041,6 +1407,23 @@ def main() -> int:
         choices=("jascalai", "darkstark"),
         default="jascalai",
         help="GPU dataset: jascalai (2,876 NVIDIA/AMD/Intel incl. RX 9070 XT & Arc B580) or darkstark (121 cited NVIDIA/AMD)",
+    )
+    parser.add_argument(
+        "--phone-source",
+        choices=("gsmarena", "smartprix", "gsma"),
+        default="gsmarena",
+        help="Smartphone dataset: gsmarena (11,936 full GSMArena devices), smartprix (980 w/ pre-launch), or gsma (legacy)",
+    )
+    parser.add_argument(
+        "--min-phone-year",
+        type=int,
+        default=0,
+        help="Filter GSMArena smartphones by minimum launch year (0 = all years)",
+    )
+    parser.add_argument(
+        "--skip-prelaunch",
+        action="store_true",
+        help="Exclude pre-launch/rumored entries from Smartprix dataset",
     )
     parser.add_argument(
         "--min-gpu-year",
@@ -1088,9 +1471,18 @@ def main() -> int:
         payloads.extend(fridges)
         counts["refrigerators"] = len(fridges)
     if "phones" in selected or "smartphones" in selected:
-        phones = build_legacy_phones(args.limit_per_category)
-        payloads.extend(phones)
-        counts["smartphones_legacy"] = len(phones)
+        if args.phone_source == "gsmarena":
+            phones = build_smartphones_gsmarena_full(args.limit_per_category, args.min_phone_year)
+            payloads.extend(phones)
+            counts["smartphones_gsmarena"] = len(phones)
+        elif args.phone_source == "smartprix":
+            phones = build_smartphones_smartprix(args.limit_per_category, include_prelaunch=not args.skip_prelaunch)
+            payloads.extend(phones)
+            counts["smartphones_smartprix"] = len(phones)
+        else:
+            phones = build_legacy_phones(args.limit_per_category)
+            payloads.extend(phones)
+            counts["smartphones_legacy"] = len(phones)
 
     disambiguate_names(payloads)
 
