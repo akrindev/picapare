@@ -124,6 +124,7 @@ async fn seed_laptop_schema() -> laravel::Result<(Category, Category, SpecGroup,
     Ok((hub, laptops, perf_group, ram_def, panel_def))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn create_published_product_with_variant(
     category: &Category,
     brand: &Brand,
@@ -495,7 +496,7 @@ async fn product_detail_switches_variant_specs_price_and_prioritizes_variant_ima
         status: ProductStatus::Draft,
     })
     .await?;
-    app.get(&format!("/en/p/{}", draft.slug)).await.assert_not_found();
+    app.get(format!("/en/p/{}", draft.slug)).await.assert_not_found();
 
     Ok(())
 }
@@ -704,7 +705,7 @@ async fn share_endpoint_reuses_short_slug_for_identical_items_hash(app: Applicat
         .unwrap()
         .to_owned();
 
-    let shared_page_res = app.get(&format!("/en/compare/s/{short_slug}")).await;
+    let shared_page_res = app.get(format!("/en/compare/s/{short_slug}")).await;
     shared_page_res.assert_ok();
     let shared_page = shared_page_res.assert_inertia();
     assert_eq!(shared_page.page().component, "Compare/Show");

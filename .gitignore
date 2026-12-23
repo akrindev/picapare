@@ -19,4 +19,6 @@
 /target
 Thumbs.db
 
+__pycache__/
+*.pyc
 /.worktrees/

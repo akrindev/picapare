@@ -1,0 +1,85 @@
+name: Sync Open Datasets
+
+on:
+    schedule:
+        - cron: '0 3 * * 0'
+    workflow_dispatch:
+        inputs:
+            categories:
+                description: 'Comma-separated categories (gpus,cpus,laptops,tvs,refrigerators,phones)'
+                required: false
+                default: 'gpus,cpus,laptops,tvs,refrigerators,phones'
+            limit_per_category:
+                description: 'Max records per category (0 = all)'
+                required: false
+                default: '0'
+    pull_request:
+        paths:
+            - 'scripts/fetch_open_datasets.py'
+            - '.github/workflows/sync-datasets.yml'
+
+permissions:
+    contents: read
+
+jobs:
+    fetch-and-validate:
+        name: Fetch & Validate Datasets
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.12'
+
+            - name: Check script syntax
+              run: python3 -m py_compile scripts/fetch_open_datasets.py
+
+            - name: Fetch open datasets
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  INPUT_CATEGORIES: ${{ github.event.inputs.categories || 'gpus,cpus,laptops,tvs,refrigerators,phones' }}
+                  INPUT_LIMIT: ${{ github.event.inputs.limit_per_category || '0' }}
+              run: |
+                  if [ "$EVENT_NAME" = "pull_request" ]; then
+                    LIMIT=5
+                    CATS="gpus,cpus,laptops,tvs,refrigerators,phones"
+                  else
+                    LIMIT="$INPUT_LIMIT"
+                    CATS="$INPUT_CATEGORIES"
+                  fi
+                  python3 scripts/fetch_open_datasets.py \
+                    --categories "$CATS" \
+                    --limit-per-category "$LIMIT" \
+                    --gpu-source jascalai \
+                    --min-gpu-year 2018 \
+                    --phone-source gsmarena \
+                    --output open_datasets.json
+
+            - name: Validate payload schema and uniqueness
+              run: |
+                  python3 - <<'PY'
+                  import json
+                  from collections import Counter
+
+                  data = json.load(open("open_datasets.json", encoding="utf-8"))
+                  assert isinstance(data, list) and len(data) > 0, "Expected non-empty JSON array"
+                  required = {"external_id", "brand_slug", "model_code", "category_slug", "name", "specs", "variants"}
+                  ext_ids = []
+                  for idx, item in enumerate(data):
+                      missing = required - item.keys()
+                      assert not missing, f"Record {idx} missing keys: {missing}"
+                      ext_ids.append(item["external_id"])
+                  dup_ext = [k for k, v in Counter(ext_ids).items() if v > 1]
+                  assert not dup_ext, f"Duplicate external_ids: {dup_ext[:10]}"
+                  by_cat = Counter(item["category_slug"] for item in data)
+                  print(f"Validated {len(data)} records: {dict(sorted(by_cat.items()))}")
+                  PY
+
+            - name: Upload dataset artifact
+              if: github.event_name != 'pull_request'
+              uses: actions/upload-artifact@v4
+              with:
+                  name: picapare-open-datasets
+                  path: open_datasets.json
+                  retention-days: 14

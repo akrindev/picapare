@@ -25,9 +25,9 @@ use sha2::{Digest, Sha256};
 fn make_png(width: u32, height: u32, seed: u8) -> Vec<u8> {
     let mut img = RgbaImage::new(width, height);
     for (x, y, pixel) in img.enumerate_pixels_mut() {
-        let r = ((x as u32).wrapping_add(seed as u32) % 256) as u8;
-        let g = ((y as u32).wrapping_mul(3).wrapping_add(seed as u32) % 256) as u8;
-        let b = ((x as u32 ^ y as u32).wrapping_add(seed as u32) % 256) as u8;
+        let r = (x.wrapping_add(seed as u32) % 256) as u8;
+        let g = (y.wrapping_mul(3).wrapping_add(seed as u32) % 256) as u8;
+        let b = ((x ^ y).wrapping_add(seed as u32) % 256) as u8;
         *pixel = Rgba([r, g, b, 255]);
     }
 

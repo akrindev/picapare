@@ -275,7 +275,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         .equals("products.0.canonicalKey", "google:pixel-9-pro");
 
     // 2. Update product name, spec, and explicitly clear gtin & release_date with null.
-    app.put(&format!("/admin/products/{}", product.id))
+    app.put(format!("/admin/products/{}", product.id))
         .acting_as(&admin)
         .json(json!({
             "name": "Google Pixel 9 Pro",
@@ -292,7 +292,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     assert!(product.release_date.is_none());
 
     // 3. Variant CRUD with regional prices.
-    app.post(&format!("/admin/products/{}/variants", product.id))
+    app.post(format!("/admin/products/{}/variants", product.id))
         .acting_as(&admin)
         .json(json!({
             "slug": "256gb-obsidian",
@@ -321,7 +321,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         1
     );
 
-    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+    app.put(format!("/admin/products/{}/variants/{}", product.id, variant.id))
         .acting_as(&admin)
         .json(json!({
             "label": "256GB Obsidian Edition",
@@ -347,7 +347,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     );
 
     // Removing a currency from regional_prices deletes it; omitting regional_prices keeps remaining rows.
-    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+    app.put(format!("/admin/products/{}/variants/{}", product.id, variant.id))
         .acting_as(&admin)
         .json(json!({
             "regional_prices": [
@@ -364,7 +364,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         1
     );
 
-    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+    app.put(format!("/admin/products/{}/variants/{}", product.id, variant.id))
         .acting_as(&admin)
         .json(json!({ "label": "256GB Obsidian Final" }))
         .await
@@ -377,7 +377,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         1
     );
 
-    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+    app.put(format!("/admin/products/{}/variants/{}", product.id, variant.id))
         .acting_as(&admin)
         .json(json!({ "regional_prices": [] }))
         .await
@@ -391,7 +391,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     );
 
     // Failed variant update rolls back slug rename atomically.
-    app.post(&format!("/admin/products/{}/variants", product.id))
+    app.post(format!("/admin/products/{}/variants", product.id))
         .acting_as(&admin)
         .json(json!({
             "slug": "512gb-obsidian",
@@ -401,7 +401,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         }))
         .await
         .assert_redirect();
-    app.put(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+    app.put(format!("/admin/products/{}/variants/{}", product.id, variant.id))
         .acting_as(&admin)
         .json(json!({
             "slug": "256gb-renamed-should-rollback",
@@ -413,7 +413,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     assert_eq!(ProductVariant::find_or_fail(variant.id).await?.slug, "256gb-obsidian");
 
     // 4. Multipart UploadedFile upload (compressed to WebP on fake public disk).
-    app.post(&format!("/admin/products/{}/images", product.id))
+    app.post(format!("/admin/products/{}/images", product.id))
         .acting_as(&admin)
         .attach("file", Attachment::fake_image("front.png", 1800, 1200))
         .form([("alt_text[en]", "Front view"), ("is_primary", "1"), ("sort_order", "0")])
@@ -421,7 +421,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         .assert_redirect();
 
     // 5. SSRF rejection on non-https URL.
-    app.post(&format!("/admin/products/{}/images", product.id))
+    app.post(format!("/admin/products/{}/images", product.id))
         .acting_as(&admin)
         .from(&format!("/admin/products/{}/edit", product.id))
         .json(json!({ "source_url": "http://127.0.0.1/secret.png" }))
@@ -430,7 +430,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         .assert_invalid(&["source_url"]);
 
     // 6. URL mirror import (https://example.com/pixel-hero.png -> compressed WebP).
-    app.post(&format!("/admin/products/{}/images", product.id))
+    app.post(format!("/admin/products/{}/images", product.id))
         .acting_as(&admin)
         .json(json!({
             "source_url": "https://example.com/pixel-hero.png",
@@ -459,7 +459,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     // Reorder & set primary.
     let img_first = images[0].id;
     let img_second = images[1].id;
-    app.put(&format!("/admin/products/{}/images", product.id))
+    app.put(format!("/admin/products/{}/images", product.id))
         .acting_as(&admin)
         .json(json!({
             "image_ids": [img_second, img_first],
@@ -471,7 +471,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     assert_eq!(ProductImage::find_or_fail(img_second).await?.sort_order, 0);
 
     // 7. Reviews CRUD with canonical URL parsing & dedup.
-    app.post(&format!("/admin/products/{}/reviews", product.id))
+    app.post(format!("/admin/products/{}/reviews", product.id))
         .acting_as(&admin)
         .json(json!({
             "url": "https://youtu.be/dQw4w9WgXcQ?si=tracking123",
@@ -488,7 +488,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     assert_eq!(review.platform, ReviewPlatform::Youtube);
     assert_eq!(review.embed_id.as_deref(), Some("dQw4w9WgXcQ"));
 
-    app.put(&format!("/admin/products/{}/reviews/{}", product.id, review.id))
+    app.put(format!("/admin/products/{}/reviews/{}", product.id, review.id))
         .acting_as(&admin)
         .json(json!({
             "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&utm_source=web",
@@ -509,7 +509,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     );
 
     // Changing YouTube URL refreshes thumbnail automatically instead of keeping stale thumbnail.
-    app.put(&format!("/admin/products/{}/reviews/{}", product.id, review.id))
+    app.put(format!("/admin/products/{}/reviews/{}", product.id, review.id))
         .acting_as(&admin)
         .json(json!({
             "url": "https://www.youtube.com/watch?v=M7lc1UVf-VE"
@@ -524,7 +524,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
     );
 
     // 8. Benchmarks CRUD.
-    app.post(&format!("/admin/products/{}/benchmarks", product.id))
+    app.post(format!("/admin/products/{}/benchmarks", product.id))
         .acting_as(&admin)
         .json(json!({
             "variant_slug": "256gb-obsidian",
@@ -543,7 +543,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         .await?;
     assert_eq!(benchmark.variant_id, Some(variant.id));
 
-    app.put(&format!("/admin/products/{}/benchmarks/{}", product.id, benchmark.id))
+    app.put(format!("/admin/products/{}/benchmarks/{}", product.id, benchmark.id))
         .acting_as(&admin)
         .json(json!({
             "score": 2201.0,
@@ -555,7 +555,7 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
 
     // Edit page loads all camelCase DTOs cleanly.
     let edit_page = app
-        .get(&format!("/admin/products/{}/edit", product.id))
+        .get(format!("/admin/products/{}/edit", product.id))
         .acting_as(&admin)
         .await
         .assert_ok()
@@ -570,23 +570,23 @@ async fn admin_can_crud_product_variant_compressed_upload_url_mirror_review_and_
         .equals("product.name", "Google Pixel 9 Pro");
 
     // Cleanup deletes for benchmark, review, variant, image, and product.
-    app.delete(&format!("/admin/products/{}/benchmarks/{}", product.id, benchmark.id))
+    app.delete(format!("/admin/products/{}/benchmarks/{}", product.id, benchmark.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
-    app.delete(&format!("/admin/products/{}/reviews/{}", product.id, review.id))
+    app.delete(format!("/admin/products/{}/reviews/{}", product.id, review.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
-    app.delete(&format!("/admin/products/{}/variants/{}", product.id, variant.id))
+    app.delete(format!("/admin/products/{}/variants/{}", product.id, variant.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
-    app.delete(&format!("/admin/products/{}/images/{}", product.id, img_first))
+    app.delete(format!("/admin/products/{}/images/{}", product.id, img_first))
         .acting_as(&admin)
         .await
         .assert_redirect();
-    app.delete(&format!("/admin/products/{}", product.id))
+    app.delete(format!("/admin/products/{}", product.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
@@ -649,7 +649,7 @@ async fn admin_cannot_publish_product_without_image_or_delete_last_published_ima
         .first_or_fail()
         .await?;
 
-    app.put(&format!("/admin/products/{}", product.id))
+    app.put(format!("/admin/products/{}", product.id))
         .acting_as(&admin)
         .from(&format!("/admin/products/{}/edit", product.id))
         .json(json!({ "status": "published" }))
@@ -659,7 +659,7 @@ async fn admin_cannot_publish_product_without_image_or_delete_last_published_ima
     assert_eq!(Product::find_or_fail(product.id).await?.status, ProductStatus::Draft);
 
     // Upload 1 image, publish succeeds.
-    app.post(&format!("/admin/products/{}/images", product.id))
+    app.post(format!("/admin/products/{}/images", product.id))
         .acting_as(&admin)
         .attach("file", Attachment::fake_image("iphone.png", 900, 900))
         .form([("is_primary", "1")])
@@ -671,7 +671,7 @@ async fn admin_cannot_publish_product_without_image_or_delete_last_published_ima
         .first_or_fail()
         .await?;
 
-    app.put(&format!("/admin/products/{}", product.id))
+    app.put(format!("/admin/products/{}", product.id))
         .acting_as(&admin)
         .json(json!({ "status": "published" }))
         .await
@@ -682,7 +682,7 @@ async fn admin_cannot_publish_product_without_image_or_delete_last_published_ima
     );
 
     // Deleting the last image on a published product is rejected.
-    app.delete(&format!("/admin/products/{}/images/{}", product.id, image.id))
+    app.delete(format!("/admin/products/{}/images/{}", product.id, image.id))
         .acting_as(&admin)
         .from(&format!("/admin/products/{}/edit", product.id))
         .await
@@ -805,7 +805,7 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
         .assert_unprocessable()
         .assert_invalid(&["slug"]);
 
-    app.put(&format!("/admin/blog/{}", post.id))
+    app.put(format!("/admin/blog/{}", post.id))
         .acting_as(&admin)
         .json(json!({
             "cover_source_url": "https://example.com/blog-cover.png"
@@ -819,7 +819,7 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
     assert!(disk.exists(&cover_path).await?);
 
     // Explicitly passing empty tag_slugs clears all post tags.
-    app.put(&format!("/admin/blog/{}", post.id))
+    app.put(format!("/admin/blog/{}", post.id))
         .acting_as(&admin)
         .json(json!({ "tag_slugs": [] }))
         .await
@@ -840,15 +840,15 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
     assert_eq!(blog_index.page().component, "Admin/Blog/Index");
     blog_index.has_count("posts", 1);
 
-    app.delete(&format!("/admin/blog/{}", post.id))
+    app.delete(format!("/admin/blog/{}", post.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
-    app.delete(&format!("/admin/blog/taxonomies/tag/{}", blog_tag.id))
+    app.delete(format!("/admin/blog/taxonomies/tag/{}", blog_tag.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
-    app.delete(&format!("/admin/blog/taxonomies/category/{}", blog_cat.id))
+    app.delete(format!("/admin/blog/taxonomies/category/{}", blog_cat.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
@@ -895,7 +895,7 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
     assert_eq!(comp_page.page().component, "Admin/Comparisons/Index");
     comp_page.has_count("comparisons", 1);
 
-    app.put(&format!("/admin/comparisons/{}", comp.id))
+    app.put(format!("/admin/comparisons/{}", comp.id))
         .acting_as(&admin)
         .json(json!({
             "is_featured": false,
@@ -911,7 +911,7 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
         .for_(Product::category, &phones)
         .create()
         .await?;
-    app.put(&format!("/admin/comparisons/{}", comp.id))
+    app.put(format!("/admin/comparisons/{}", comp.id))
         .acting_as(&admin)
         .json(json!({
             "short_slug": "flagship-duel-v2",
@@ -927,7 +927,7 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
     assert_eq!(Comparison::query().count().await?, 1);
     assert_eq!(updated_comp.items[1]["product_id"], json!(phone_c.id));
 
-    app.delete(&format!("/admin/comparisons/{}", comp.id))
+    app.delete(format!("/admin/comparisons/{}", comp.id))
         .acting_as(&admin)
         .await
         .assert_redirect();
@@ -1003,7 +1003,7 @@ async fn admin_can_manage_blog_featured_comparisons_sync_and_mcp_tokens(app: App
     assert!(!tokens_json.contains(plaintext));
     assert!(!tokens_json.contains(&stored.token_hash));
 
-    app.delete(&format!("/admin/mcp-tokens/{token_id}"))
+    app.delete(format!("/admin/mcp-tokens/{token_id}"))
         .acting_as(&admin)
         .await
         .assert_redirect();
