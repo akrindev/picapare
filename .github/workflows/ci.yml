@@ -22,7 +22,7 @@ jobs:
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DB_CONNECTION: sqlite
-            DATABASE_URL: "sqlite::memory:"
+            DATABASE_URL: 'sqlite::memory:'
             PICAPARE_MEDIA_DISK: public
         steps:
             - uses: actions/checkout@v7
