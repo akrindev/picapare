@@ -18,10 +18,13 @@ from pathlib import Path
 from typing import Any
 
 GPU_URL = "https://raw.githubusercontent.com/DarkStark9000/gpu-specs/main/data/gpus.json"
+GPU_JASCALAI_URL = "https://raw.githubusercontent.com/JascalAI/gpu-database/main/data/all.json"
 CPU_AMD_URL = "https://raw.githubusercontent.com/felixsteinke/cpu-spec-dataset/main/dataset/amd-cpus.csv"
 CPU_INTEL_URL = "https://raw.githubusercontent.com/felixsteinke/cpu-spec-dataset/main/dataset/intel-cpus.csv"
 LAPTOPS_URL = "https://raw.githubusercontent.com/alexeygrigorev/datasets/master/laptops.csv"
 PHONES_URL = "https://raw.githubusercontent.com/cigarplug/scrape-gsma/master/gsm.csv"
+ENERGYSTAR_FRIDGES_URL = "https://data.energystar.gov/resource/p5st-her9.json"
+ENERGYSTAR_TVS_URL = "https://data.energystar.gov/resource/pd96-rr3d.json"
 
 USER_AGENT = "picapare-dataset-fetcher/1.0"
 
@@ -671,9 +674,351 @@ def build_legacy_phones(limit: int) -> list[dict[str, Any]]:
     return items[:limit] if limit > 0 else items
 
 
+def fetch_socrata_all(base_url: str, page_size: int = 2000, max_rows: int = 0) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        take = page_size if max_rows <= 0 else min(page_size, max_rows - len(rows))
+        if take <= 0:
+            break
+        sep = "&" if "?" in base_url else "?"
+        url = f"{base_url}{sep}$limit={take}&$offset={offset}"
+        page = json.loads(fetch_text(url, timeout=45))
+        if not isinstance(page, list) or not page:
+            break
+        rows.extend(page)
+        if len(page) < take:
+            break
+        offset += len(page)
+    return rows
+
+
+def disambiguate_names(payloads: list[dict[str, Any]]) -> None:
+    name_counts: dict[str, int] = {}
+    for p in payloads:
+        key = slugify(p["name"])
+        name_counts[key] = name_counts.get(key, 0) + 1
+    for p in payloads:
+        if name_counts[slugify(p["name"])] > 1:
+            specs = p.get("specs") or {}
+            suffix_parts = []
+            if specs.get("vram_gb"):
+                suffix_parts.append(f"{specs['vram_gb']}GB")
+            if specs.get("memory_type"):
+                suffix_parts.append(str(specs["memory_type"]).upper())
+            if specs.get("net_capacity_l"):
+                suffix_parts.append(f"{specs['net_capacity_l']}L")
+            suffix = " ".join(suffix_parts) if suffix_parts else p["model_code"]
+            p["name"] = f"{p['name']} ({suffix})"
+
+    final_counts: dict[str, int] = {}
+    for p in payloads:
+        key = slugify(p["name"])
+        final_counts[key] = final_counts.get(key, 0) + 1
+    for p in payloads:
+        if final_counts[slugify(p["name"])] > 1:
+            p["name"] = f"{p['name']} [{p['model_code']}]"
+
+
+def build_gpus_jascalai(limit: int, min_year: int = 0) -> list[dict[str, Any]]:
+    items = json.loads(fetch_text(GPU_JASCALAI_URL, timeout=45))
+    payloads: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    for idx, g in enumerate(items):
+        name = clean_text(g.get("name"))
+        vendor = clean_text(g.get("manufacturer"))
+        if not name or not vendor:
+            continue
+        release = str(g.get("release_date") or "").strip()
+        year = parse_launch_year(release)
+        if min_year > 0 and year and year < min_year:
+            continue
+        if min_year > 0 and not year:
+            continue
+
+        gpu_chip = clean_text(g.get("gpu_name"))
+        mem_gb_raw = g.get("memory_size_gb")
+        vram_gb = int(round(mem_gb_raw)) if isinstance(mem_gb_raw, (int, float)) and mem_gb_raw >= 0.5 else None
+        mem_type_raw = str(g.get("memory_type") or "").strip().lower()
+        mem_type = mem_type_raw if mem_type_raw in {"gddr6", "gddr6x", "gddr7"} else None
+
+        bus_raw = str(g.get("bus_interface") or "").lower()
+        pcie_enum = None
+        if "pcie 5.0 x16" in bus_raw:
+            pcie_enum = "pcie_5_x16"
+        elif "pcie 4.0 x16" in bus_raw:
+            pcie_enum = "pcie_4_x16"
+        elif "pcie 4.0 x8" in bus_raw:
+            pcie_enum = "pcie_4_x8"
+
+        slot_raw = str(g.get("board_slot_width") or "").lower()
+        slot_width = None
+        if "single" in slot_raw:
+            slot_width = 1.0
+        elif "dual" in slot_raw:
+            slot_width = 2.0
+        elif "triple" in slot_raw:
+            slot_width = 3.0
+        elif "quad" in slot_raw:
+            slot_width = 4.0
+        else:
+            slot_width = first_float(slot_raw)
+
+        disp_raw = str(g.get("display_connectors") or "").lower()
+        hdmi_m = re.search(r"(\d+)\s*x\s*hdmi\s*2\.1", disp_raw)
+        hdmi_2_1_ports = int(hdmi_m.group(1)) if hdmi_m else None
+        dp_version = None
+        if "displayport 2.1b" in disp_raw or "dp 2.1b" in disp_raw:
+            dp_version = "dp_2_1b"
+        elif "displayport 2.1" in disp_raw or "dp 2.1" in disp_raw:
+            dp_version = "dp_2_1"
+        elif "displayport 1.4" in disp_raw or "dp 1.4" in disp_raw:
+            dp_version = "dp_1_4a"
+
+        slug_parts = [vendor, name]
+        if vram_gb:
+            slug_parts.append(f"{vram_gb}gb")
+        if gpu_chip:
+            slug_parts.append(gpu_chip)
+        model_code = slugify("-".join(slug_parts))
+        if model_code in seen_ids:
+            model_code = f"{model_code}-{idx}"
+        seen_ids.add(model_code)
+
+        brand_slug = slugify(vendor)
+        boost_raw = g.get("boost_clock_mhz")
+        bw_raw = g.get("memory_bandwidth_gb_s")
+        tdp_raw = g.get("thermal_design_power_w")
+        psu_raw = g.get("suggested_psu_w")
+        shaders_raw = g.get("shading_units")
+        bus_bits_raw = g.get("memory_bus_bits")
+
+        specs = drop_none(
+            {
+                "architecture": clean_text(g.get("architecture")) or None,
+                "vram_gb": vram_gb,
+                "memory_type": mem_type,
+                "memory_bus_bit": int(bus_bits_raw) if isinstance(bus_bits_raw, (int, float)) and bus_bits_raw > 0 else None,
+                "memory_bandwidth_gbs": int(round(bw_raw)) if isinstance(bw_raw, (int, float)) and bw_raw > 0 else None,
+                "tgp_w": int(round(tdp_raw)) if isinstance(tdp_raw, (int, float)) and tdp_raw > 0 else None,
+                "recommended_psu_w": int(round(psu_raw)) if isinstance(psu_raw, (int, float)) and psu_raw > 0 else None,
+                "boost_clock_mhz": int(round(boost_raw)) if isinstance(boost_raw, (int, float)) and boost_raw > 0 else None,
+                "cuda_or_stream_cores": int(shaders_raw) if isinstance(shaders_raw, (int, float)) and shaders_raw > 0 else None,
+                "pcie_interface": pcie_enum,
+                "slot_width": slot_width,
+                "hdmi_2_1_ports": hdmi_2_1_ports,
+                "displayport_version": dp_version,
+            }
+        )
+
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"jascalai-gpu:{model_code}",
+                "brand_slug": brand_slug,
+                "brand_name": vendor,
+                "model_code": model_code,
+                "category_slug": "gpus",
+                "name": name,
+                "summary": {"en": f"{vendor} {name} GPU ({release or 'unknown date'}) imported from JascalAI/gpu-database."},
+                "specs": specs,
+                "provenance": {
+                    "_dataset": {
+                        "source": "JascalAI/gpu-database",
+                        "dataset_url": GPU_JASCALAI_URL,
+                        "release_date": release or None,
+                        "generation": clean_text(g.get("generation")) or None,
+                    }
+                },
+                "variants": [
+                    {
+                        "slug": "reference",
+                        "label": f"{vram_gb}GB Reference" if vram_gb else "Reference",
+                        "sku": model_code.upper()[:64],
+                        "is_default": True,
+                        "base_price_usd_cents": 0,
+                        "spec_overrides": {},
+                        "sort_order": 0,
+                        "regional_prices": [],
+                    }
+                ],
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+
+    disambiguate_names(payloads)
+    # Sort newest release date first when limiting.
+    payloads.sort(key=lambda p: (str((p["provenance"]["_dataset"]).get("release_date") or ""), p["name"]), reverse=True)
+    return payloads[:limit] if limit > 0 else payloads
+
+
+def build_refrigerators_energystar(limit: int) -> list[dict[str, Any]]:
+    rows = fetch_socrata_all(ENERGYSTAR_FRIDGES_URL, page_size=2000, max_rows=limit if limit > 0 else 0)
+    payloads: list[dict[str, Any]] = []
+    seen_codes: set[str] = set()
+
+    for r in rows:
+        brand = clean_text(r.get("brand_name"))
+        model = clean_text(r.get("model_number")).rstrip("*").strip()
+        pd_id = str(r.get("pd_id") or "").strip()
+        if not brand or not model or not pd_id:
+            continue
+        brand_slug = slugify(brand)
+        model_code = slugify(f"{brand}-{model}")
+        if model_code in seen_codes:
+            model_code = f"{model_code}-{pd_id}"
+        seen_codes.add(model_code)
+
+        vol_ft3 = first_float(str(r.get("capacity_total_volume_ft3") or ""))
+        net_capacity_l = int(round(vol_ft3 * 28.3168)) if vol_ft3 else None
+        width_in = first_float(str(r.get("width_in") or ""))
+        width_cm = round(width_in * 2.54, 1) if width_in else None
+        kwh = first_float(str(r.get("annual_energy_use_kwh_yr") or ""))
+        defrost = str(r.get("defrost_type") or "").lower()
+        no_frost = True if "automatic" in defrost else (False if "manual" in defrost else None)
+        dispenser_raw = str(r.get("thru_the_door_dispenser") or "").strip().lower()
+        ice_water = True if dispenser_raw == "yes" else (False if dispenser_raw == "no" else None)
+        conn_raw = str(r.get("connected_functionality") or "").strip().lower()
+        smart_conn = True if conn_raw == "yes" else (False if conn_raw == "no" else None)
+
+        specs = drop_none(
+            {
+                "form_factor": clean_text(r.get("type")) or None,
+                "net_capacity_l": net_capacity_l,
+                "energy_kwh_year": round(kwh, 1) if kwh is not None else None,
+                "width_cm": width_cm,
+                "no_frost": no_frost,
+                "ice_water_dispenser": ice_water,
+                "smart_connectivity": smart_conn,
+            }
+        )
+
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"energystar-fridge:{pd_id}",
+                "brand_slug": brand_slug,
+                "brand_name": brand,
+                "model_code": model_code,
+                "category_slug": "refrigerators",
+                "name": f"{brand} {model}",
+                "summary": {"en": f"ENERGY STAR certified {clean_text(r.get('type')) or 'refrigerator'} ({brand} {model})."},
+                "specs": specs,
+                "provenance": {
+                    "_dataset": {
+                        "source": "US ENERGY STAR (p5st-her9)",
+                        "dataset_url": ENERGYSTAR_FRIDGES_URL,
+                        "energy_star_id": r.get("energy_star_model_identifier") or None,
+                        "date_available": r.get("date_available_on_market") or None,
+                    }
+                },
+                "variants": [
+                    {
+                        "slug": "standard",
+                        "label": f"{net_capacity_l}L Standard" if net_capacity_l else "Standard",
+                        "sku": model.upper()[:64],
+                        "is_default": True,
+                        "base_price_usd_cents": 0,
+                        "spec_overrides": {},
+                        "sort_order": 0,
+                        "regional_prices": [],
+                    }
+                ],
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+
+    disambiguate_names(payloads)
+    return payloads[:limit] if limit > 0 else payloads
+
+
+def build_tvs_energystar(limit: int) -> list[dict[str, Any]]:
+    rows = fetch_socrata_all(ENERGYSTAR_TVS_URL, page_size=500, max_rows=limit if limit > 0 else 0)
+    payloads: list[dict[str, Any]] = []
+    seen_codes: set[str] = set()
+
+    for r in rows:
+        brand = clean_text(r.get("brand_name"))
+        model = clean_text(r.get("model_name") or r.get("model_number")).rstrip("*").strip()
+        pd_id = str(r.get("pd_id") or "").strip()
+        if not brand or not model or not pd_id:
+            continue
+        brand_slug = slugify(brand)
+        model_code = slugify(f"{brand}-{model}")
+        if model_code in seen_codes:
+            model_code = f"{model_code}-{pd_id}"
+        seen_codes.add(model_code)
+
+        diag = first_float(str(r.get("diagonal_viewable_screen_size_inches") or ""))
+        screen_in = int(round(diag)) if diag else None
+        h_px = first_int(str(r.get("native_horizontal_resolution_pixels") or ""))
+        resolution = "8k" if (h_px and h_px >= 7000) else ("4k" if (h_px and h_px >= 3500) else None)
+        kwh = first_float(str(r.get("reported_annual_energy_consumption_kwh") or ""))
+        disp = str(r.get("display_type") or "").lower()
+        panel_type = "woled" if "oled" in disp else None
+        raw_upc = re.sub(r"\D", "", str(r.get("upc") or ""))
+        gtin = raw_upc if len(raw_upc) in {8, 12, 13, 14} else None
+
+        specs = drop_none(
+            {
+                "screen_size_in": screen_in,
+                "resolution": resolution,
+                "panel_type": panel_type,
+                "energy_kwh_year": round(kwh, 1) if kwh is not None else None,
+            }
+        )
+
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"energystar-tv:{pd_id}",
+                "gtin": gtin,
+                "brand_slug": brand_slug,
+                "brand_name": brand,
+                "model_code": model_code,
+                "category_slug": "smart-tvs",
+                "name": f"{brand} {model}",
+                "summary": {"en": f"ENERGY STAR certified TV ({brand} {model}, {screen_in or '?'}\")."},
+                "specs": specs,
+                "provenance": {
+                    "_dataset": {
+                        "source": "US ENERGY STAR (pd96-rr3d)",
+                        "dataset_url": ENERGYSTAR_TVS_URL,
+                        "energy_star_id": r.get("energy_star_model_identifier") or None,
+                        "date_available": r.get("date_available_on_market") or None,
+                    }
+                },
+                "variants": [
+                    {
+                        "slug": "standard",
+                        "label": f"{screen_in}\"" if screen_in else "Standard",
+                        "sku": model.upper()[:64],
+                        "gtin": gtin,
+                        "is_default": True,
+                        "base_price_usd_cents": 0,
+                        "spec_overrides": {},
+                        "sort_order": 0,
+                        "regional_prices": [],
+                    }
+                ],
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+
+    disambiguate_names(payloads)
+    return payloads[:limit] if limit > 0 else payloads
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build CanonicalProductPayload[] JSON from free GitHub datasets (no API key required)."
+        description="Build CanonicalProductPayload[] JSON from free open datasets (no API key required)."
     )
     parser.add_argument(
         "--output",
@@ -688,18 +1033,30 @@ def main() -> int:
     )
     parser.add_argument(
         "--categories",
-        default="gpus,cpus,laptops",
-        help="Comma-separated list: gpus,cpus,laptops,phones (default: gpus,cpus,laptops)",
+        default="gpus,cpus,laptops,tvs,refrigerators",
+        help="Comma-separated: gpus,cpus,laptops,tvs,refrigerators,phones (default: gpus,cpus,laptops,tvs,refrigerators)",
+    )
+    parser.add_argument(
+        "--gpu-source",
+        choices=("jascalai", "darkstark"),
+        default="jascalai",
+        help="GPU dataset: jascalai (2,876 NVIDIA/AMD/Intel incl. RX 9070 XT & Arc B580) or darkstark (121 cited NVIDIA/AMD)",
+    )
+    parser.add_argument(
+        "--min-gpu-year",
+        type=int,
+        default=0,
+        help="Filter JascalAI GPUs by minimum release year (0 = all years)",
     )
     parser.add_argument(
         "--include-laptop-gpus",
         action="store_true",
-        help="Include geforce-laptop GPUs from gpu-specs",
+        help="Include geforce-laptop GPUs when using --gpu-source darkstark",
     )
     parser.add_argument(
         "--include-all-gpus",
         action="store_true",
-        help="Include datacenter and workstation GPUs from gpu-specs",
+        help="Include datacenter and workstation GPUs when using --gpu-source darkstark",
     )
     args = parser.parse_args()
 
@@ -708,7 +1065,10 @@ def main() -> int:
     counts: dict[str, int] = {}
 
     if "gpus" in selected:
-        gpus = build_gpus(args.limit_per_category, args.include_laptop_gpus, args.include_all_gpus)
+        if args.gpu_source == "jascalai":
+            gpus = build_gpus_jascalai(args.limit_per_category, args.min_gpu_year)
+        else:
+            gpus = build_gpus(args.limit_per_category, args.include_laptop_gpus, args.include_all_gpus)
         payloads.extend(gpus)
         counts["gpus"] = len(gpus)
     if "cpus" in selected:
@@ -719,10 +1079,20 @@ def main() -> int:
         laptops = build_laptops(args.limit_per_category)
         payloads.extend(laptops)
         counts["laptops"] = len(laptops)
+    if "tvs" in selected or "smart-tvs" in selected:
+        tvs = build_tvs_energystar(args.limit_per_category)
+        payloads.extend(tvs)
+        counts["smart_tvs"] = len(tvs)
+    if "refrigerators" in selected or "fridges" in selected:
+        fridges = build_refrigerators_energystar(args.limit_per_category)
+        payloads.extend(fridges)
+        counts["refrigerators"] = len(fridges)
     if "phones" in selected or "smartphones" in selected:
         phones = build_legacy_phones(args.limit_per_category)
         payloads.extend(phones)
         counts["smartphones_legacy"] = len(phones)
+
+    disambiguate_names(payloads)
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
