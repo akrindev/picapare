@@ -95,7 +95,7 @@ export function SpecTable({ locale, specGroups }: SpecTableProps) {
                             </div>
 
                             <div className="w-full overflow-x-auto">
-                                <table className="w-full border-collapse text-xs">
+                                <table className="w-full table-fixed border-collapse text-xs">
                                     <thead>
                                         <tr className="border-b border-border bg-background/60 font-mono text-[10px] text-muted-foreground uppercase">
                                             <th className="w-[42%] px-4 py-2 text-start font-medium">
@@ -167,7 +167,7 @@ export function SpecTable({ locale, specGroups }: SpecTableProps) {
                                                     </td>
                                                     <td
                                                         className={cn(
-                                                            'px-4 py-2.5 align-top font-mono text-xs',
+                                                            'px-4 py-2.5 align-top font-mono text-xs break-words',
                                                             isNumeric && 'tabular-nums',
                                                             isEmpty
                                                                 ? 'text-muted-foreground'

@@ -1122,7 +1122,11 @@ def build_smartphones_gsmarena_full(limit: int, min_year: int = 0) -> list[dict[
         batt_m = re.search(r"(\d{3,5})\s*mAh", row.get("Battery") or "", re.I)
         battery_mah = int(batt_m.group(1)) if batt_m else None
         chipset_raw = clean_text(row.get("Chipset"))
-        chipset = chipset_raw.splitlines()[0].strip() if chipset_raw and chipset_raw.lower() != "null" else None
+        chipset = (
+            "; ".join(part.strip() for part in chipset_raw.splitlines() if part.strip())
+            if chipset_raw and chipset_raw.lower() != "null"
+            else None
+        )
         if not battery_mah and not disp_size_in and not chipset:
             continue
 
@@ -1213,26 +1217,96 @@ def build_smartphones_gsmarena_full(limit: int, min_year: int = 0) -> list[dict[
                 }
             ]
 
+        def opt_str(col: str) -> str | None:
+            v = clean_text(row.get(col))
+            if not v or v.lower() in {"null", "-", "n/a"}:
+                return None
+            # Collapse internal newlines cleanly for table rendering.
+            return "; ".join(part.strip() for part in v.splitlines() if part.strip()) or None
+
+        def opt_bool(col: str) -> bool | None:
+            v = opt_str(col)
+            if not v:
+                return None
+            low = v.lower()
+            if low.startswith("yes") or low == "true":
+                return True
+            if low.startswith("no") or low == "false":
+                return False
+            return None
+
+        # Extract CPU-Z / AIDA64 silicon & hardware details.
+        proc_nm_m = re.search(r"(\d+(?:\.\d+)?)\s*nm", chipset or "", re.I)
+        process_nm = float(proc_nm_m.group(1)) if proc_nm_m else None
+        disp_res_full = opt_str("Display Resolution")
+        ppi_m = re.search(r"~?(\d{2,4})\s*ppi", disp_res_full or "", re.I)
+        ppi_density = int(ppi_m.group(1)) if ppi_m else None
+        dim_full = opt_str("Dimensions")
+        dimensions_mm = dim_full.split("(")[0].strip() if dim_full else None
+        selfie_cam_raw = opt_str("Selfie Features")
+        selfie_mp_m = re.search(r"(\d+(?:\.\d+)?)\s*MP", selfie_cam_raw or "", re.I)
+        selfie_camera_mp = int(round(float(selfie_mp_m.group(1)))) if selfie_mp_m else None
+
+        # Guard against scraper misalignment putting stylus/IP68 notes into the Bluetooth column.
+        bt_raw = opt_str("Bluetooth")
+        bluetooth = (
+            bt_raw
+            if bt_raw and (re.match(r"^[1-6](?:\.\d+)?\b", bt_raw) or bt_raw.lower() in {"yes", "no"})
+            else None
+        )
+
         specs = drop_none(
             {
                 "battery_mah": battery_mah,
+                "battery_type": opt_str("Battery"),
+                "charging_details": opt_str("Charging"),
                 "chipset": chipset,
+                "cpu_details": opt_str("CPU"),
+                "gpu_model": opt_str("GPU"),
+                "process_nm": process_nm,
+                "storage_type": opt_str("Storage Type"),
+                "card_slot": opt_str("SD Card Slot"),
                 "display_size_in": disp_size_in,
+                "display_type_detail": opt_str("Display Type"),
+                "display_resolution": disp_res_full,
+                "ppi_density": ppi_density,
+                "display_protection": opt_str("Display Protection"),
                 "panel_type": panel,
                 "refresh_rate_hz": refresh_hz,
                 "peak_brightness_nits": peak_nits,
                 "weight_g": weight_g,
                 "thickness_mm": thickness_mm,
+                "dimensions_mm": dimensions_mm,
+                "build_materials": opt_str("Build"),
+                "sim_type": opt_str("SIM"),
+                "colors": opt_str("Colors"),
                 "ip_rating": ip_rating,
                 "main_camera_mp": main_cam_mp,
                 "main_sensor_in": main_sensor_in,
                 "ultrawide_mp": ultrawide_mp,
                 "telephoto_zoom_x": telephoto_zoom_x,
                 "has_ois": has_ois,
+                "rear_camera_details": opt_str("Camera"),
+                "rear_video": opt_str("Rear Video"),
+                "selfie_camera_mp": selfie_camera_mp,
+                "selfie_video": opt_str("Selfie Video"),
                 "wired_charging_w": wired_w,
                 "wireless_charging_w": wireless_w,
                 "has_5g": has_5g,
+                "network_technology": opt_str("Network Technology"),
+                "wlan": opt_str("WLAN Technology"),
+                "bluetooth": bluetooth,
+                "nfc": opt_bool("NFC"),
+                "uwb": opt_bool("UWB"),
+                "usb": opt_str("USB"),
+                "radio": opt_str("Radio"),
+                "audio_jack": opt_bool("Headphone Jack"),
+                "sensors": opt_str("Sensors"),
+                "loudspeaker": opt_str("Loudspeaker"),
+                "announced_date": opt_str("Announced"),
+                "release_status": opt_str("Status"),
                 "os": os_val,
+                "os_detail": opt_str("Operating Software"),
                 "ram_gb": ram_gb,
                 "storage_gb": storage_gb,
             }

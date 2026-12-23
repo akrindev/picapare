@@ -187,7 +187,7 @@ export function DesktopCompareMatrix({
                     <div
                         ref={scrollContainerRef}
                         onScroll={updateOverflowState}
-                        className="max-h-[78vh] scroll-ps-[424px] overflow-auto snap-x snap-mandatory xl:scroll-ps-[448px] xl:snap-none"
+                        className="scroll-ps-[424px] overflow-x-auto snap-x snap-mandatory xl:scroll-ps-[448px] xl:snap-none"
                     >
                         <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs">
                             <thead>
