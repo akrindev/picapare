@@ -8,7 +8,7 @@ RUN bun install --frozen-lockfile
 
 COPY resources/ resources/
 COPY public/ public/
-RUN bun --bun run build:ssr
+RUN bun --bun run build
 
 FROM rust:1-bookworm AS builder
 WORKDIR /app
@@ -16,7 +16,6 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     cmake \
-    libssl-dev \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
@@ -37,19 +36,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /app/target/release/picabooth-compare /app/picabooth-compare
 COPY --from=frontend /app/public /app/public
-COPY --from=frontend /app/bootstrap/ssr /app/bootstrap/ssr
 COPY resources/views /app/resources/views
 COPY docker/entrypoint.sh /app/docker/entrypoint.sh
 
 RUN chmod +x /app/docker/entrypoint.sh \
     && mkdir -p /app/storage/app /app/storage/app/public /app/storage/logs
 
+# CSR-only default (no Node/Bun runtime in slim image); override PICAPARE_MEDIA_DISK=s3 for S3.
 ENV APP_ENV=production \
     APP_DEBUG=false \
     SERVER_HOST=0.0.0.0 \
     SERVER_PORT=8000 \
     DB_CONNECTION=sqlite \
     DATABASE_URL="sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal&busy_timeout=5000" \
+    PICAPARE_MEDIA_DISK=public \
     INERTIA_SSR=false
 
 EXPOSE 8000

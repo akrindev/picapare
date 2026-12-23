@@ -6,11 +6,11 @@ x-app-common: &app-common
     volumes:
         - picapare_storage:/app/storage
     environment: &app-env
-        APP_NAME: ${APP_NAME:-PicaPare}
+        APP_NAME: ${APP_NAME:-Picapare}
         APP_ENV: ${APP_ENV:-production}
         APP_DEBUG: ${APP_DEBUG:-false}
-        # Generate with: docker compose run --rm app /app/picabooth-compare key:generate --show
-        APP_KEY: ${APP_KEY:-}
+        # Generate with: openssl rand -base64 32 | awk '{print "base64:"$0}' (or laravel key:generate --show)
+        APP_KEY: ${APP_KEY:?Set APP_KEY (run key:generate --show)}
         APP_URL: ${APP_URL:-http://localhost:8000}
         LOG_CHANNEL: ${LOG_CHANNEL:-stderr}
         LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -21,12 +21,27 @@ x-app-common: &app-common
         SESSION_DRIVER: ${SESSION_DRIVER:-database}
         CACHE_STORE: ${CACHE_STORE:-database}
         QUEUE_CONNECTION: ${QUEUE_CONNECTION:-database}
-        INERTIA_SSR: ${INERTIA_SSR:-false}
+        # Slim Docker runtime has no Node/Bun binary; keep CSR enabled by default.
+        INERTIA_SSR: 'false'
         PICAPARE_MEDIA_DISK: ${PICAPARE_MEDIA_DISK:-public}
+        PICAPARE_FX_API_URL: ${PICAPARE_FX_API_URL:-https://open.er-api.com/v6/latest/USD}
+        PICAPARE_FX_API_KEY: ${PICAPARE_FX_API_KEY:-}
+        PICAPARE_EPREL_API_BASE: ${PICAPARE_EPREL_API_BASE:-https://eprel.ec.europa.eu/api}
+        PICAPARE_FEED_SOURCE: ${PICAPARE_FEED_SOURCE:-}
+        PICAPARE_FEED_BEARER_TOKEN: ${PICAPARE_FEED_BEARER_TOKEN:-}
+        PICAPARE_GEO_IP_HEADERS: ${PICAPARE_GEO_IP_HEADERS:-CF-IPCountry,X-Vercel-IP-Country,X-Country-Code}
+        PICAPARE_EU_COUNTRY_CODES: ${PICAPARE_EU_COUNTRY_CODES:-AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO}
+        PICAPARE_MCP_ALLOWED_ORIGINS: ${PICAPARE_MCP_ALLOWED_ORIGINS:-}
+        PICAPARE_MCP_RATE_LIMIT_PER_MIN: ${PICAPARE_MCP_RATE_LIMIT_PER_MIN:-60}
+        PICAPARE_REVIEW_SEARCH_PROVIDER: ${PICAPARE_REVIEW_SEARCH_PROVIDER:-serper}
+        PICAPARE_REVIEW_SEARCH_API_URL: ${PICAPARE_REVIEW_SEARCH_API_URL:-}
+        PICAPARE_REVIEW_SEARCH_API_KEY: ${PICAPARE_REVIEW_SEARCH_API_KEY:-}
+        PICAPARE_REVIEW_SEARCH_CACHE_HOURS: ${PICAPARE_REVIEW_SEARCH_CACHE_HOURS:-24}
         AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
         AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
         AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
         AWS_BUCKET: ${AWS_BUCKET:-}
+        AWS_URL: ${AWS_URL:-}
         AWS_ENDPOINT: ${AWS_ENDPOINT:-}
         AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-false}
 
