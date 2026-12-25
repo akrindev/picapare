@@ -59,3 +59,12 @@ test('only opted-in providers get one view per navigation and comparisons of two
     expect(browser.fbq?.queue.at(-1)?.[1]).toBe('revoke');
     expect(reloads).toBe(2);
 });
+
+test('admin links in public layout force a full document navigation', async () => {
+    const header = await Bun.file(new URL('../resources/js/components/layout/Header.tsx', import.meta.url)).text();
+    const footer = await Bun.file(new URL('../resources/js/components/layout/AsciiFooter.tsx', import.meta.url)).text();
+    for (const source of [header, footer]) {
+        expect(source).not.toMatch(/<Link\b[^>]*\bhref=["']\/admin(?:\/|["'])/);
+        expect(source).toMatch(/<a\b[^>]*\bhref=["']\/admin(?:\/|["'])/);
+    }
+});

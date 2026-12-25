@@ -401,13 +401,12 @@ export function Header({ onOpenSearch, activeCategorySlug }: HeaderProps) {
                                     >
                                         {t.common.blog}
                                     </Link>
-                                    <Link
+                                    <a
                                         href="/admin"
-                                        onClick={() => setMobileOpen(false)}
                                         className="px-2 py-2 font-mono text-xs text-muted-foreground hover:bg-card hover:text-foreground"
                                     >
                                         {t.footer.adminConsole}
-                                    </Link>
+                                    </a>
                                 </div>
 
                                 <div className="flex flex-col gap-3 pt-4">
