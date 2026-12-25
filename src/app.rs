@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, ResolveLocaleAndCurrency, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, ResolveLocaleAndCurrency, public_settings};
 use crate::models::User;
 use crate::routes;
 
@@ -30,8 +30,8 @@ pub fn configure() -> ApplicationBuilder {
 
             middleware.web(|web| {
                 web.append(ResolveLocaleAndCurrency)
-                    .append(inertia::middleware(HandleInertiaRequests))
-                    .append(example_middleware);
+                    .append(public_settings)
+                    .append(inertia::middleware(HandleInertiaRequests));
             });
         })
 }

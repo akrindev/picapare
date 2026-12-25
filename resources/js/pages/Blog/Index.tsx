@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react';
 import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
@@ -22,16 +22,6 @@ export default function BlogIndex({ posts, blogCategories, blogTags, activeCateg
 
     return (
         <PublicLayout>
-            <Head
-                title={
-                    activeCategory
-                        ? `${activeCategory.name} — ${t.blog.title} — PICAPARE`
-                        : activeTag
-                          ? `#${activeTag.name} — ${t.blog.title} — PICAPARE`
-                          : `${t.blog.title} — PICAPARE`
-                }
-            />
-
             <section className="border-b border-border bg-card">
                 <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
                     <nav

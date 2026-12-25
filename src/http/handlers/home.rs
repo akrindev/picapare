@@ -1,3 +1,4 @@
+use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
@@ -18,6 +19,13 @@ pub async fn redirect_locale(request: Request) -> Redirect {
 }
 
 pub async fn show(Params(locale): Params<Locale>, request: Request) -> laravel::Result<Page> {
+    let tagline = match locale {
+        Locale::En => "Specification & Comparison Index",
+        Locale::Id => "Indeks Spesifikasi & Perbandingan",
+        Locale::Ja => "仕様・比較インデックス",
+        Locale::Ar => "فهرس المواصفات والمقارنات",
+    };
+    head::merge(Head::new().exact_title(format!("PICAPARE — {tagline}")));
     let prefs = request.extension::<ResolvedPreferences>().copied().unwrap_or_else(|| {
         let app_config = laravel::config();
         let config = app_config.section::<Picapare>();

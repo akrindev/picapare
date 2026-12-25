@@ -1,4 +1,4 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowRightIcon,
     CheckIcon,
@@ -537,8 +537,6 @@ export default function CategoryShow({
 
     return (
         <PublicLayout activeCategorySlug={category.slug}>
-            <Head title={`${category.name} — PICAPARE`} />
-
             <section className="border-b border-border bg-card">
                 <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
                     <nav

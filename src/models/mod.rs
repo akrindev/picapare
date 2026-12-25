@@ -43,6 +43,8 @@ pub enum Locale {
 }
 
 impl Locale {
+    pub const ALL: [Self; 4] = [Self::En, Self::Id, Self::Ja, Self::Ar];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Id => "id",

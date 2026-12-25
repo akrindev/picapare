@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { ArrowLeftIcon } from 'lucide-react';
 import { MarkdownBody } from '@/components/blog/MarkdownBody';
 import { RelatedCards } from '@/components/blog/RelatedCards';
@@ -21,8 +21,6 @@ export default function BlogShow({ post, relatedCategory, relatedProducts, relat
 
     return (
         <PublicLayout activeCategorySlug={relatedCategory?.slug}>
-            <Head title={`${post.title} — PICAPARE`} />
-
             <section className="border-b border-border bg-card">
                 <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
                     <nav

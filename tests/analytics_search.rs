@@ -1,4 +1,5 @@
-use app::models::User;
+use app::models::{BlogPost, Product, ProductImage, User};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -10,6 +11,91 @@ fn settings() -> Value {
         "description": {"en": "Compare & choose", "id": "Bandingkan produk"},
         "structured_data": true
     })
+}
+
+#[laravel::test]
+async fn localized_head_is_visible_without_javascript(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    app.put("/admin/settings")
+        .acting_as(&admin)
+        .json(settings())
+        .await
+        .assert_redirect();
+    let origin = laravel::config().app.url.trim_end_matches('/').to_owned();
+    let response = app.get("/id?currency=USD").await;
+    response
+        .assert_ok()
+        .assert_head()
+        .meta("google-site-verification", "abc_DEF-123")
+        .meta("description", "Bandingkan produk")
+        .link("canonical", &format!("{origin}/id"));
+    response.assert_see_html("hreflang=\"ar\"");
+    app.get("/ja")
+        .await
+        .assert_head()
+        .meta("description", "Compare & choose");
+    app.get("/admin/login")
+        .await
+        .assert_head()
+        .missing("google-site-verification")
+        .missing("canonical");
+    Ok(())
+}
+
+#[laravel::test]
+async fn structured_data_tracks_the_switch_and_escapes_text(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let product = create!(Product::factory().published() { name: "A </script><script>bad()</script>" }).await?;
+    create!(ProductImage::factory().primary() { product: &product }).await?;
+    let post = BlogPost::factory().published().create().await?;
+    let product_path = format!("/en/p/{}", product.slug);
+    let blog_path = format!("/ja/blog/{}", post.slug);
+    app.put("/admin/settings")
+        .acting_as(&admin)
+        .json(settings())
+        .await
+        .assert_redirect();
+    let response = app.get(&product_path).await;
+    response.assert_ok().assert_head().schema("Product");
+    response.assert_dont_see_html("</script><script>bad()");
+    app.get(&blog_path)
+        .await
+        .assert_ok()
+        .assert_head()
+        .schema("BlogPosting");
+    let mut disabled = settings();
+    disabled["structured_data"] = json!(false);
+    app.put("/admin/settings")
+        .acting_as(&admin)
+        .json(disabled)
+        .await
+        .assert_redirect();
+    for path in [&product_path, &blog_path] {
+        app.get(path).await.assert_ok().assert_dont_see("application/ld+json");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn sitemap_includes_published_translations_only(app: Application) -> laravel::Result<()> {
+    let product = Product::factory().published().create().await?;
+    create!(ProductImage::factory().primary() { product: &product }).await?;
+    let draft = Product::factory().create().await?;
+    let post = BlogPost::factory().published().create().await?;
+    let unpublished = BlogPost::factory().create().await?;
+    let response = app.get("/sitemap.xml").await;
+    response
+        .assert_ok()
+        .assert_see_html("<urlset")
+        .assert_dont_see("/admin")
+        .assert_dont_see(&format!("/p/{}</loc>", draft.slug))
+        .assert_dont_see(&format!("/blog/{}</loc>", unpublished.slug));
+    for lang in ["en", "id", "ar", "ja"] {
+        response
+            .assert_see_html(&format!("/{lang}/p/{}</loc>", product.slug))
+            .assert_see_html(&format!("/{lang}/blog/{}</loc>", post.slug));
+    }
+    Ok(())
 }
 
 #[laravel::test]

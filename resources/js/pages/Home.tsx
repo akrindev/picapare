@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import {
     ArrowRightIcon,
     BookOpenIcon,
@@ -281,8 +281,6 @@ export default function Home({ featuredComparisons, latestProducts, latestPosts 
 
     return (
         <PublicLayout searchOpenExternal={searchOpen} onSearchOpenChange={setSearchOpen}>
-            <Head title={`PICAPARE — ${t.common.brandTagline}`} />
-
             <section className="relative overflow-hidden border-b border-border bg-card">
                 <div
                     aria-hidden="true"

@@ -8,3 +8,4 @@ pub mod preferences;
 pub mod products;
 pub mod search;
 pub mod shared_comparisons;
+pub mod sitemap;

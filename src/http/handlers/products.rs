@@ -1,3 +1,4 @@
+use laravel::head::{self, Head, schema};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
@@ -8,6 +9,7 @@ use crate::actions::catalog::{
 };
 use crate::actions::exchange_rates::load_rate_map;
 use crate::actions::localization::{ResolvedPreferences, resolve_from_request};
+use crate::actions::site_settings::SiteSettings;
 use crate::actions::variants::effective_specs;
 use crate::config::picapare::Picapare;
 use crate::models::{Category, Locale, Product, ProductStatus, ProductVariant, SpecDefinition, SpecGroup};
@@ -65,6 +67,24 @@ pub async fn show(
 
     let gallery = build_gallery(&product.images, active_variant_id, locale).await;
     let primary_image = gallery.first().cloned();
+    let summary = product.summary.resolve(locale);
+    let mut metadata = Head::new().title(format!("{} {}", product.brand.name, product.name));
+    if !summary.is_empty() {
+        metadata = metadata.description(summary);
+    }
+    if request.extension::<SiteSettings>().is_some_and(|s| s.structured_data) {
+        let mut item = schema::Product::new()
+            .name(&product.name)
+            .brand(schema::Brand::new().name(&product.brand.name));
+        if !summary.is_empty() {
+            item = item.description(summary);
+        }
+        if let Some(url) = primary_image.as_ref().and_then(|image| image.url.as_deref()) {
+            item = item.image(url);
+        }
+        metadata = metadata.schema(item);
+    }
+    head::merge(metadata);
 
     let groups = SpecGroup::query()
         .filter(SpecGroup::category_id.eq(product.category_id))

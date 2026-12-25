@@ -1,4 +1,4 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { EyeIcon, PlusIcon, ScaleIcon, Share2Icon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdaptiveRadarOrHeatmap } from '@/components/charts/AdaptiveRadarOrHeatmap';
@@ -339,18 +339,9 @@ export default function CompareShow({
     );
 
     const excludeSlugs = useMemo(() => items.map((item) => item.slug), [items]);
-    const pageTitle =
-        items.length >= 2
-            ? `${items
-                  .slice(0, 2)
-                  .map((item) => item.name)
-                  .join(' vs ')}${items.length > 2 ? ` +${items.length - 2}` : ''} — PICAPARE`
-            : `${t.compare.title} ${category.name} — PICAPARE`;
 
     return (
         <PublicLayout activeCategorySlug={category.slug}>
-            <Head title={pageTitle} />
-
             <section className="border-b border-border bg-card">
                 <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 text-start">
                     <nav

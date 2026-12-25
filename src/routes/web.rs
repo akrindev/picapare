@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, blog_posts, categories, comparisons, home, preferences, products, shared_comparisons,
+    admin, blog_posts, categories, comparisons, home, preferences, products, shared_comparisons, sitemap,
 };
 use crate::http::middleware::ensure_admin;
 
@@ -105,6 +105,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/mcp-tokens/{admin_api_token}", admin::mcp_tokens::destroy);
         });
 
+    route.get("/sitemap.xml", sitemap::show);
     route.get("/{locale}", home::show);
     route.get("/{locale}/c/{category}", categories::show);
     route.get("/{locale}/p/{product}", products::show);

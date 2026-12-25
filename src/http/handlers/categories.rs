@@ -49,6 +49,13 @@ pub async fn show(
         .first_or_fail()
         .await?;
 
+    let mut metadata = laravel::head::Head::new().title(category.name.resolve(locale));
+    let tagline = category.tagline.resolve(locale);
+    if !tagline.is_empty() {
+        metadata = metadata.description(tagline);
+    }
+    laravel::head::merge(metadata);
+
     let parent = match category.parent_id {
         Some(parent_id) => Category::find(parent_id).await?.map(|row| category_ref(&row, locale)),
         None => None,

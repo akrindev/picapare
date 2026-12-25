@@ -5,7 +5,7 @@ use laravel::view::{Html, ViewData};
 use crate::actions::catalog::{load_category_tree, load_last_fx_sync};
 use crate::actions::exchange_rates::load_shared_rate_map;
 use crate::actions::localization::{ResolvedPreferences, resolve_from_request};
-use crate::actions::site_settings;
+use crate::actions::site_settings::SiteSettings;
 use crate::config::picapare::Picapare;
 use crate::models::Locale;
 
@@ -21,17 +21,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         let exchange_rates = load_shared_rate_map().await?;
         let last_fx_sync = load_last_fx_sync().await?;
         let categories = load_category_tree(prefs.locale).await?;
-        let tracking = if request
-            .path()
-            .split('/')
-            .nth(1)
-            .and_then(Locale::from_str_opt)
-            .is_some()
-        {
-            Some(site_settings::load().await?.tracking())
-        } else {
-            None
-        };
+        let tracking = request.extension::<SiteSettings>().map(SiteSettings::tracking);
 
         Ok(props! {
             name => laravel::config().app.name.clone(),

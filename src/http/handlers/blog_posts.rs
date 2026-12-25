@@ -1,4 +1,5 @@
 use laravel::db::{self, col};
+use laravel::head::{self, Head, schema};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
@@ -9,6 +10,7 @@ use crate::actions::catalog::{
 };
 use crate::actions::exchange_rates::load_rate_map;
 use crate::actions::localization::{ResolvedPreferences, resolve_from_request};
+use crate::actions::site_settings::SiteSettings;
 use crate::config::picapare::Picapare;
 use crate::models::{
     BlogCategory, BlogPost, BlogStatus, BlogTag, Comparison, Locale, Product, ProductStatus, ProductVariant,
@@ -53,6 +55,26 @@ pub async fn show(Params((locale, slug)): Params<(Locale, String)>, request: Req
         ))
         .first_or_fail()
         .await?;
+
+    let title = post.title.resolve(locale);
+    let excerpt = post.excerpt.resolve(locale);
+    let mut metadata = Head::new().title(title);
+    if !excerpt.is_empty() {
+        metadata = metadata.description(excerpt);
+    }
+    if request.extension::<SiteSettings>().is_some_and(|s| s.structured_data) && !title.is_empty() {
+        let mut article = schema::BlogPosting::new()
+            .headline(title)
+            .author(schema::Person::new().name(&post.author.name));
+        if let Some(date) = post.published_at {
+            article = article.date_published(date);
+        }
+        if let Some(url) = post.cover_image_url.as_deref().filter(|url| !url.is_empty()) {
+            article = article.image(url);
+        }
+        metadata = metadata.schema(article);
+    }
+    head::merge(metadata);
 
     let mut tags: Vec<BlogTagDto> = post
         .tags
@@ -210,6 +232,18 @@ async fn render_blog_index(
         name: tag.name.resolve(locale).to_owned(),
     });
 
+    let title = match locale {
+        Locale::En => "Guides & Analysis",
+        Locale::Id => "Panduan & Analisis",
+        Locale::Ja => "ガイドと解説",
+        Locale::Ar => "الأدلة والتحليلات",
+    };
+    let title = match (&active_category_dto, &active_tag_dto) {
+        (Some(category), _) => format!("{} — {title}", category.name),
+        (_, Some(tag)) => format!("#{} — {title}", tag.name),
+        _ => title.to_owned(),
+    };
+    head::merge(Head::new().title(title));
     Ok(inertia::render(
         "Blog/Index",
         props! {

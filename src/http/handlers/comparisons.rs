@@ -197,6 +197,23 @@ pub(crate) async fn render_comparison_page(
 
     let items_hash = (hash_items.len() >= 2).then(|| compute_items_hash(category.id, &hash_items));
     let needs_slot_two = slots.len() == 1;
+    let title = if let [first, second, rest @ ..] = slots.as_slice() {
+        let suffix = if rest.is_empty() {
+            String::new()
+        } else {
+            format!(" +{}", rest.len())
+        };
+        format!("{} vs {}{suffix}", first.name, second.name)
+    } else {
+        let compare = match locale {
+            Locale::En => "Compare",
+            Locale::Id => "Bandingkan",
+            Locale::Ja => "比較",
+            Locale::Ar => "مقارنة",
+        };
+        format!("{compare} {}", category.name.resolve(locale))
+    };
+    laravel::head::merge(laravel::head::Head::new().title(title));
     let category_dto = json!({
         "id": category.id,
         "slug": category.slug,
