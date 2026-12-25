@@ -15,6 +15,7 @@ import { DesktopCompareMatrix } from '@/components/compare/DesktopCompareMatrix'
 import { MobileCompareView } from '@/components/compare/MobileCompareView';
 import { SearchModal } from '@/components/layout/SearchModal';
 import { MotionSection } from '@/components/motion/motion-section';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
@@ -155,6 +156,7 @@ export default function CompareShow({
                     productId: existing?.productId,
                     name: existing?.name ?? entry.slug,
                     brandName: existing?.brand.name ?? '',
+                    brandLogoUrl: existing?.brand.logoUrl ?? null,
                     categorySlug: category.slug,
                     variantSlug: entry.variantSlug,
                     variantLabel: existing?.variants.find((v) => v.slug === entry.variantSlug)?.label ?? null,
@@ -190,6 +192,7 @@ export default function CompareShow({
                         productId: product.id,
                         name: product.name,
                         brandName: product.brand.name,
+                        brandLogoUrl: product.brand.logoUrl,
                         categorySlug: category.slug,
                         variantSlug: product.defaultVariant?.slug ?? null,
                         variantLabel: product.defaultVariant?.label ?? null,
@@ -447,14 +450,18 @@ export default function CompareShow({
                                 </div>
                                 <ProductImage
                                     src={metrics[0].slot.primaryImage?.url}
+                                    brandName={metrics[0].slot.brand.name}
+                                    specs={metrics[0].slot.effectiveSpecs}
                                     alt={metrics[0].slot.name}
                                     categorySlug={category.slug}
                                     className="h-44 w-full border border-border"
                                 />
                                 <div>
-                                    <p className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                                        {metrics[0].slot.brand.name}
-                                    </p>
+                                    <BrandBadge
+                                        name={metrics[0].slot.brand.name}
+                                        logoUrl={metrics[0].slot.brand.logoUrl}
+                                        size="sm"
+                                    />
                                     <h2 className="mt-1 text-xl font-semibold text-foreground">
                                         {metrics[0].slot.name}
                                     </h2>

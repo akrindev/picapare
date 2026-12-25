@@ -7,7 +7,7 @@ import { ReviewCards } from '@/components/product/ReviewCards';
 import { ScoreBreakdown } from '@/components/product/ScoreBreakdown';
 import { SpecTable } from '@/components/product/SpecTable';
 import { VariantSwitcher } from '@/components/product/VariantSwitcher';
-import { Badge } from '@/components/ui/badge';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
@@ -31,6 +31,7 @@ export default function ProductShow({
     primaryImage,
     variants,
     activeVariant,
+    effectiveSpecs,
     specGroups,
     reviews,
     benchmarks,
@@ -51,6 +52,7 @@ export default function ProductShow({
             productId: product.id,
             name: product.name,
             brandName: brand.name,
+            brandLogoUrl: brand.logoUrl,
             categorySlug: category.slug,
             variantSlug: activeVariant?.slug ?? null,
             variantLabel: activeVariant?.label ?? null,
@@ -67,6 +69,7 @@ export default function ProductShow({
             productSlug: product.slug,
             name: product.name,
             brandName: brand.name,
+            brandLogoUrl: brand.logoUrl,
             categorySlug: category.slug,
             variantSlug: activeVariant?.slug ?? null,
         },
@@ -131,6 +134,8 @@ export default function ProductShow({
                             <ImageGallery
                                 gallery={gallery}
                                 productName={product.name}
+                                brandName={brand.name}
+                                specs={effectiveSpecs}
                                 categorySlug={category.slug}
                                 activeVariantId={activeVariant?.id ?? null}
                                 locale={locale}
@@ -140,12 +145,9 @@ export default function ProductShow({
                         <div className="flex flex-col gap-5 text-start lg:col-span-6">
                             <div className="flex flex-col gap-2.5">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <Badge
-                                        variant="outline"
-                                        className="rounded-none font-mono text-[10px] tracking-[0.14em] uppercase"
-                                    >
-                                        {brand.name}
-                                    </Badge>
+                                    <div className="inline-flex items-center rounded-none border border-border bg-background px-2 py-1">
+                                        <BrandBadge name={brand.name} logoUrl={brand.logoUrl} size="md" showLabel />
+                                    </div>
                                     <Link
                                         href={localePath(locale, `c/${category.slug}`)}
                                         className="font-mono text-[10px] tracking-[0.14em] text-primary uppercase hover:underline"
@@ -367,6 +369,8 @@ export default function ProductShow({
                                     >
                                         <ProductImage
                                             src={rival.primaryImage?.url}
+                                            brandName={rival.brand.name}
+                                            specs={rival.previewSpecs}
                                             alt={rival.primaryImage?.altText || rival.name}
                                             categorySlug={category.slug}
                                             className="aspect-[4/3] w-full"
@@ -379,9 +383,7 @@ export default function ProductShow({
                                     </Link>
 
                                     <div className="flex flex-1 flex-col gap-2 p-4">
-                                        <span className="truncate font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                            {rival.brand.name}
-                                        </span>
+                                        <BrandBadge name={rival.brand.name} logoUrl={rival.brand.logoUrl} size="sm" />
                                         <Link
                                             href={localePath(locale, `p/${rival.slug}`)}
                                             className="line-clamp-1 text-sm font-semibold text-foreground transition-colors hover:text-primary"

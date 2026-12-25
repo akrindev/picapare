@@ -17,6 +17,7 @@ import { CategoryDrawing } from '@/components/illustrations/CategoryDrawing';
 import { Processor } from '@/components/illustrations/Processor';
 import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
@@ -65,13 +66,13 @@ function FeaturedComparisonCard({
                     <div key={`${comparison.id}-${item.productId}`} className="flex flex-col gap-1.5 bg-background p-2">
                         <ProductImage
                             src={item.primaryImage?.url}
+                            brandName={item.brandName}
+                            specs={item.previewSpecs}
                             alt={item.name}
                             categorySlug={comparison.category.slug}
                             className="aspect-[4/3] w-full border border-border"
                         />
-                        <p className="truncate font-mono text-[9px] text-muted-foreground uppercase">
-                            {item.brandName}
-                        </p>
+                        <BrandBadge name={item.brandName} logoUrl={item.brandLogoUrl} size="xs" />
                         <p className="truncate text-[11px] font-medium text-foreground">{item.name}</p>
                         <div className="mt-auto flex items-center justify-between gap-1 font-mono text-[10px] tabular-nums">
                             <span className="font-semibold text-primary">
@@ -127,6 +128,8 @@ function ProductGridCard({
             >
                 <ProductImage
                     src={product.primaryImage?.url}
+                    brandName={product.brand.name}
+                    specs={product.previewSpecs}
                     alt={product.primaryImage?.altText || product.name}
                     categorySlug={product.category.slug}
                     className="aspect-[4/3] w-full"
@@ -140,9 +143,7 @@ function ProductGridCard({
 
             <div className="flex flex-1 flex-col gap-2.5 p-4">
                 <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                        {product.brand.name}
-                    </span>
+                    <BrandBadge name={product.brand.name} logoUrl={product.brand.logoUrl} size="sm" />
                     <Link
                         href={localePath(locale, `c/${product.category.slug}`)}
                         className="truncate font-mono text-[10px] text-muted-foreground hover:text-primary"
@@ -265,6 +266,7 @@ export default function Home({ featuredComparisons, latestProducts, latestPosts 
             productId: product.id,
             name: product.name,
             brandName: product.brand.name,
+            brandLogoUrl: product.brand.logoUrl,
             categorySlug: product.category.slug,
             variantSlug: product.defaultVariant?.slug ?? null,
             variantLabel: product.defaultVariant?.label ?? null,

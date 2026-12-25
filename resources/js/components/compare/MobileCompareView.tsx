@@ -13,6 +13,7 @@ import {
     type ComputedSlotMetrics,
 } from '@/components/compare/compare-utils';
 import { EASE_MECHANICAL } from '@/components/motion/motion-section';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { ProductImage } from '@/components/ui/product-image';
 import { formatScore } from '@/lib/currency';
 import { getMessages } from '@/lib/i18n';
@@ -314,15 +315,19 @@ export function MobileCompareView({
 
                                         <ProductImage
                                             src={metric.slot.primaryImage?.url}
+                                            brandName={metric.slot.brand.name}
+                                            specs={metric.slot.effectiveSpecs}
                                             alt={metric.slot.name}
                                             categorySlug={categorySlug}
                                             className="h-20 w-full border border-border"
                                         />
 
                                         <div>
-                                            <p className="font-mono text-[9px] text-muted-foreground uppercase">
-                                                {metric.slot.brand.name}
-                                            </p>
+                                            <BrandBadge
+                                                name={metric.slot.brand.name}
+                                                logoUrl={metric.slot.brand.logoUrl}
+                                                size="xs"
+                                            />
                                             <p className="line-clamp-2 text-xs font-semibold text-foreground">
                                                 {metric.slot.name}
                                             </p>

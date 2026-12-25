@@ -4,6 +4,7 @@ import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, ChevronUpIcon, Trash2Ic
 import { useEffect, useState } from 'react';
 import { EASE_MECHANICAL } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { MAX_COMPARE_ITEMS, useCompareTray } from '@/lib/compare-tray';
@@ -110,6 +111,7 @@ export function CompareDock({ currentCategorySlug }: CompareDockProps) {
                                                     <div className="relative shrink-0">
                                                         <ProductImage
                                                             src={item.imageUrl}
+                                                            brandName={item.brandName}
                                                             alt={item.name}
                                                             categorySlug={item.categorySlug}
                                                             className="size-10 border border-border"
@@ -119,9 +121,11 @@ export function CompareDock({ currentCategorySlug }: CompareDockProps) {
                                                         </span>
                                                     </div>
                                                     <div className="min-w-0 flex-1 text-start">
-                                                        <p className="truncate font-mono text-[10px] text-muted-foreground uppercase">
-                                                            {item.brandName}
-                                                        </p>
+                                                        <BrandBadge
+                                                            name={item.brandName}
+                                                            logoUrl={item.brandLogoUrl}
+                                                            size="xs"
+                                                        />
                                                         <p className="truncate text-xs font-medium text-foreground">
                                                             {item.name}
                                                         </p>
@@ -208,6 +212,7 @@ export function CompareDock({ currentCategorySlug }: CompareDockProps) {
                                         >
                                             <ProductImage
                                                 src={item.imageUrl}
+                                                brandName={item.brandName}
                                                 alt={item.name}
                                                 categorySlug={item.categorySlug}
                                                 className="size-full"

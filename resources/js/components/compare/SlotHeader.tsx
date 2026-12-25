@@ -6,6 +6,7 @@ import {
     formatSignedScoreDelta,
     type ComputedSlotMetrics,
 } from '@/components/compare/compare-utils';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { ProductImage } from '@/components/ui/product-image';
 import { formatScore } from '@/lib/currency';
 import { getMessages, localePath } from '@/lib/i18n';
@@ -142,13 +143,13 @@ export function SlotHeader({
             >
                 <ProductImage
                     src={slot.primaryImage?.url}
+                    brandName={slot.brand.name}
+                    specs={slot.effectiveSpecs}
                     alt={slot.name}
                     categorySlug={categorySlug}
                     className="h-24 w-full border border-border"
                 />
-                <p className="mt-2 font-mono text-[9px] tracking-[0.12em] text-muted-foreground uppercase">
-                    {slot.brand.name}
-                </p>
+                <BrandBadge name={slot.brand.name} logoUrl={slot.brand.logoUrl} size="xs" className="mt-2" />
                 <p className="line-clamp-2 min-h-[2.25rem] text-xs leading-snug font-semibold text-foreground group-hover:text-primary">
                     {slot.name}
                 </p>

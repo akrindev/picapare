@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ArrowRightIcon, CheckIcon, EyeIcon, PlusIcon, ScaleIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { MAX_COMPARE_ITEMS, useCompareTray } from '@/lib/compare-tray';
@@ -46,6 +47,7 @@ export function RelatedCards({
             productId: product.id,
             name: product.name,
             brandName: product.brand.name,
+            brandLogoUrl: product.brand.logoUrl,
             categorySlug: product.category.slug,
             variantSlug: product.defaultVariant?.slug ?? null,
             variantLabel: product.defaultVariant?.label ?? null,
@@ -119,13 +121,13 @@ export function RelatedCards({
                             >
                                 <ProductImage
                                     src={item.primaryImage?.url}
+                                    brandName={item.brandName}
+                                    specs={item.previewSpecs}
                                     alt={item.name}
                                     categorySlug={relatedComparison.category.slug}
                                     className="aspect-[4/3] w-full border border-border"
                                 />
-                                <p className="truncate font-mono text-[9px] text-muted-foreground uppercase">
-                                    {item.brandName}
-                                </p>
+                                <BrandBadge name={item.brandName} logoUrl={item.brandLogoUrl} size="xs" />
                                 <p className="truncate text-xs font-medium text-foreground">{item.name}</p>
                                 <div className="mt-auto flex items-center justify-between gap-1 font-mono text-[10px] tabular-nums">
                                     <span className="font-semibold text-primary">
@@ -162,6 +164,8 @@ export function RelatedCards({
                                     >
                                         <ProductImage
                                             src={product.primaryImage?.url}
+                                            brandName={product.brand.name}
+                                            specs={product.previewSpecs}
                                             alt={product.primaryImage?.altText || product.name}
                                             categorySlug={product.category.slug}
                                             className="aspect-[4/3] w-full"
@@ -175,9 +179,11 @@ export function RelatedCards({
 
                                     <div className="flex flex-1 flex-col gap-2 p-4">
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className="truncate font-mono text-[10px] text-muted-foreground uppercase">
-                                                {product.brand.name}
-                                            </span>
+                                            <BrandBadge
+                                                name={product.brand.name}
+                                                logoUrl={product.brand.logoUrl}
+                                                size="sm"
+                                            />
                                             <Badge variant="outline" className="rounded-none font-mono text-[9px]">
                                                 {product.category.name}
                                             </Badge>

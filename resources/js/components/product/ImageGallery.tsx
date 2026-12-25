@@ -8,12 +8,22 @@ import type { Locale, ProductImageItem } from '@/types/picapare';
 export interface ImageGalleryProps {
     gallery: ProductImageItem[];
     productName: string;
+    brandName: string;
+    specs: Record<string, unknown>;
     categorySlug: string;
     activeVariantId: number | null;
     locale: Locale;
 }
 
-export function ImageGallery({ gallery, productName, categorySlug, activeVariantId, locale }: ImageGalleryProps) {
+export function ImageGallery({
+    gallery,
+    productName,
+    brandName,
+    specs,
+    categorySlug,
+    activeVariantId,
+    locale,
+}: ImageGalleryProps) {
     const t = getMessages(locale);
     const [selection, setSelection] = useState<{ variantId: number | null; imageId: number | null }>({
         variantId: activeVariantId,
@@ -50,6 +60,8 @@ export function ImageGallery({ gallery, productName, categorySlug, activeVariant
                     src={activeImage?.url}
                     alt={activeImage?.altText || productName}
                     categorySlug={categorySlug}
+                    brandName={brandName}
+                    specs={specs}
                     priority
                     className="aspect-[4/3] w-full"
                 />
@@ -109,6 +121,8 @@ export function ImageGallery({ gallery, productName, categorySlug, activeVariant
                                     src={item.url}
                                     alt={item.altText || `${productName} ${idx + 1}`}
                                     categorySlug={categorySlug}
+                                    brandName={brandName}
+                                    specs={specs}
                                     className="aspect-[4/3] w-full"
                                 />
                                 {matchesVariant && (
