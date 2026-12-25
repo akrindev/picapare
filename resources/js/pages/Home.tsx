@@ -3,13 +3,18 @@ import {
     ArrowRightIcon,
     BookOpenIcon,
     CheckIcon,
+    CoinsIcon,
+    Columns3Icon,
     EyeIcon,
-    FolderIcon,
+    LanguagesIcon,
+    LayoutGridIcon,
     PlusIcon,
     ScaleIcon,
     SearchIcon,
 } from 'lucide-react';
 import { useState } from 'react';
+import { CategoryDrawing } from '@/components/illustrations/CategoryDrawing';
+import { Processor } from '@/components/illustrations/Processor';
 import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -285,29 +290,31 @@ export default function Home({ featuredComparisons, latestProducts, latestPosts 
                         backgroundSize: '48px 48px',
                     }}
                 />
-                <div className="relative mx-auto grid max-w-7xl grid-cols-1 items-end gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-12">
-                    <div className="flex flex-col gap-5 text-start lg:col-span-8">
-                        <div className="inline-flex w-fit items-center gap-2 border border-border bg-background px-2.5 py-1 font-mono text-[10px] font-medium tracking-[0.16em] text-primary uppercase">
-                            <span className="size-1.5 bg-primary" aria-hidden="true" />
+                <div className="relative mx-auto grid max-w-7xl items-center gap-6 px-4 py-10 sm:px-6 lg:grid-cols-[0.95fr_1.05fr] lg:gap-0 lg:py-12">
+                    <div className="flex flex-col gap-5 text-start lg:gap-6">
+                        <div className="inline-flex w-fit items-center gap-2 font-mono text-[10px] font-medium tracking-[0.13em] text-primary uppercase sm:text-[11px]">
+                            <span className="size-2 shrink-0 bg-primary" aria-hidden="true" />
                             <span>{t.home.eyebrow}</span>
                         </div>
 
-                        <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
+                        <h1 className="text-[clamp(2.45rem,8vw,4.25rem)] leading-[1.02] font-semibold tracking-[-0.04em] text-balance text-foreground lg:text-[clamp(3rem,5vw,4.25rem)] rtl:leading-tight rtl:tracking-normal">
                             {t.home.heroTitleStart}
-                            <span className="font-serif font-normal text-primary italic">{t.home.heroTitleAccent}</span>
+                            <span className="font-serif font-normal tracking-tight text-primary italic">
+                                {t.home.heroTitleAccent}
+                            </span>
                             {t.home.heroTitleEnd}
                         </h1>
 
-                        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                        <p className="max-w-lg text-sm leading-relaxed text-muted-foreground sm:text-base">
                             {t.home.heroSubtitle}
                         </p>
 
-                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                             <a
                                 href="#categories"
-                                className="inline-flex h-9 items-center gap-2 bg-primary px-4 font-mono text-xs font-medium tracking-wider text-primary-foreground uppercase transition-colors hover:bg-primary/90"
+                                className="inline-flex h-11 items-center gap-2 bg-primary px-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 sm:px-5"
                             >
-                                <ScaleIcon className="size-3.5" />
+                                <ScaleIcon className="size-4" />
                                 <span>{t.home.primaryCta}</span>
                             </a>
                             <Button
@@ -315,54 +322,40 @@ export default function Home({ featuredComparisons, latestProducts, latestPosts 
                                 variant="outline"
                                 size="lg"
                                 onClick={() => setSearchOpen(true)}
-                                className="gap-2 rounded-none border-border bg-background font-mono text-xs tracking-wider uppercase"
+                                className="h-11 gap-2 rounded-none border-border bg-card px-3 text-sm font-semibold sm:px-5"
                             >
-                                <SearchIcon className="size-3.5" />
+                                <SearchIcon className="size-4" />
                                 <span>{t.home.secondaryCta}</span>
                             </Button>
                         </div>
                     </div>
-
-                    <div className="lg:col-span-4">
-                        <div className="grid grid-cols-2 gap-px border border-border bg-border">
-                            <div className="flex flex-col gap-1 bg-background p-4 text-start">
-                                <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
-                                    {leafCount}
-                                </span>
-                                <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                    {t.home.metricCategories}
-                                </span>
-                            </div>
-                            <div className="flex flex-col gap-1 bg-background p-4 text-start">
-                                <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
-                                    {SUPPORTED_LOCALES.length}
-                                </span>
-                                <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                    {t.home.metricLocales}
-                                </span>
-                            </div>
-                            <div className="flex flex-col gap-1 bg-background p-4 text-start">
-                                <span className="font-mono text-2xl font-semibold text-primary tabular-nums">
-                                    {SUPPORTED_CURRENCIES.length}
-                                </span>
-                                <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                    {t.home.metricCurrencies}
-                                </span>
-                            </div>
-                            <div className="flex flex-col gap-1 bg-background p-4 text-start">
-                                <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
-                                    {MAX_COMPARE_ITEMS}
-                                </span>
-                                <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                    {t.home.metricMaxSlots}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
+                    <Processor locale={locale} />
                 </div>
             </section>
 
-            <MotionSection id="categories" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+            <div className="border-b border-border bg-card">
+                <div className="mx-auto grid max-w-7xl grid-cols-2 px-4 sm:px-6 md:grid-cols-4">
+                    {[
+                        { Icon: LayoutGridIcon, value: leafCount, label: t.home.metricCategories },
+                        { Icon: LanguagesIcon, value: SUPPORTED_LOCALES.length, label: t.home.metricLocales },
+                        { Icon: CoinsIcon, value: SUPPORTED_CURRENCIES.length, label: t.home.metricCurrencies },
+                        { Icon: Columns3Icon, value: MAX_COMPARE_ITEMS, label: t.home.metricMaxSlots },
+                    ].map(({ Icon, value, label }) => (
+                        <div
+                            key={label}
+                            className="flex items-center gap-2 border-s border-border px-3 py-3 even:border-e sm:gap-3 md:justify-center md:py-4 md:even:border-e-0 md:last:border-e"
+                        >
+                            <Icon className="hidden size-4 text-primary sm:block" />
+                            <span className="font-mono text-base font-semibold tabular-nums sm:text-xl">{value}</span>
+                            <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase sm:text-[11px]">
+                                {label}
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            <MotionSection id="categories" className="mx-auto max-w-7xl scroll-mt-14 px-4 py-10 sm:px-6">
                 <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4 text-start">
                     <div>
                         <p className="font-mono text-[10px] tracking-[0.18em] text-primary uppercase">
@@ -380,26 +373,17 @@ export default function Home({ featuredComparisons, latestProducts, latestPosts 
                 <div className="grid grid-cols-1 gap-px border border-border bg-border md:grid-cols-2 lg:grid-cols-4">
                     {categories.map((cat) => (
                         <div key={cat.id} className="flex flex-col gap-4 bg-card p-5 text-start">
-                            <div className="flex items-start justify-between gap-2">
-                                <Badge
-                                    variant={cat.isComparable ? 'default' : 'outline'}
-                                    className="rounded-none font-mono text-[9px] tracking-widest uppercase"
-                                >
-                                    {cat.isComparable ? t.home.leafBadge : t.home.hubBadge}
-                                </Badge>
-                                <FolderIcon className="size-4 text-muted-foreground" />
-                            </div>
-
-                            <div className="flex flex-col gap-1.5">
-                                <Link
-                                    href={localePath(locale, `c/${cat.slug}`)}
-                                    className="group inline-flex items-center gap-1.5 text-lg font-semibold text-foreground transition-colors hover:text-primary"
-                                >
-                                    <span>{cat.name}</span>
-                                    <ArrowRightIcon className="size-4 opacity-50 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
-                                </Link>
-                                <p className="text-xs leading-relaxed text-muted-foreground">{cat.tagline}</p>
-                            </div>
+                            <Link
+                                href={localePath(locale, `c/${cat.slug}`)}
+                                className="group flex flex-col gap-4 text-lg font-semibold text-foreground transition-colors hover:text-primary"
+                            >
+                                <CategoryDrawing slug={cat.slug} />
+                                <span className="inline-flex items-center justify-between gap-2">
+                                    {cat.name}
+                                    <ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
+                                </span>
+                            </Link>
+                            <p className="text-xs leading-relaxed text-muted-foreground">{cat.tagline}</p>
 
                             {cat.children.length > 0 ? (
                                 <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">

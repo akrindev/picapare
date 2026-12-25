@@ -136,6 +136,8 @@ export interface Messages {
         heroSubtitle: string;
         primaryCta: string;
         secondaryCta: string;
+        pauseAnimation: string;
+        playAnimation: string;
         metricCategories: string;
         metricLocales: string;
         metricCurrencies: string;
@@ -434,10 +436,12 @@ const MESSAGES: Record<Locale, Messages> = {
                 'Normalized 0–100 scoring, variant-level pricing across 6 currencies, and side-by-side matrices supporting up to 10 products.',
             primaryCta: 'Browse Categories',
             secondaryCta: 'Search Index',
-            metricCategories: 'Leaf & Hub Nodes',
-            metricLocales: 'UI Languages',
-            metricCurrencies: 'FX Currencies',
-            metricMaxSlots: 'Max Compare Slots',
+            pauseAnimation: 'Pause animation',
+            playAnimation: 'Play animation',
+            metricCategories: 'Product categories',
+            metricLocales: 'Languages',
+            metricCurrencies: 'Currencies',
+            metricMaxSlots: 'Comparison slots',
             categoriesEyebrow: '01 // TAXONOMY',
             categoriesTitle: 'Explore Category Index',
             hubBadge: 'HUB',
@@ -730,6 +734,8 @@ const MESSAGES: Record<Locale, Messages> = {
                 'Skor ternormalisasi 0–100, harga varian dalam 6 mata uang, dan matriks perbandingan hingga 10 produk.',
             primaryCta: 'Jelajahi Kategori',
             secondaryCta: 'Cari Indeks',
+            pauseAnimation: 'Jeda animasi',
+            playAnimation: 'Putar animasi',
             metricCategories: 'Node Kategori',
             metricLocales: 'Bahasa UI',
             metricCurrencies: 'Mata Uang FX',
@@ -1026,6 +1032,8 @@ const MESSAGES: Record<Locale, Messages> = {
             heroSubtitle: '0〜100の正規化スコア、6通貨のバリアント別価格、最大10製品の横並び比較マトリクス。',
             primaryCta: 'カテゴリを見る',
             secondaryCta: '検索する',
+            pauseAnimation: 'アニメーションを一時停止',
+            playAnimation: 'アニメーションを再生',
             metricCategories: 'カテゴリ数',
             metricLocales: '対応言語',
             metricCurrencies: '対応通貨',
@@ -1321,6 +1329,8 @@ const MESSAGES: Record<Locale, Messages> = {
             heroSubtitle: 'تقييمات موحّدة من 0 إلى 100، أسعار الإصدارات بـ 6 عملات، ومصفوفة مقارنة حتى 10 منتجات.',
             primaryCta: 'تصفّح الفئات',
             secondaryCta: 'ابحث في الفهرس',
+            pauseAnimation: 'إيقاف الحركة مؤقتًا',
+            playAnimation: 'تشغيل الحركة',
             metricCategories: 'عُقد الفئات',
             metricLocales: 'لغات الواجهة',
             metricCurrencies: 'عملات الصرف',

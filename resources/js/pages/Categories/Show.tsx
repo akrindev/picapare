@@ -10,6 +10,7 @@ import {
     XIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { CategoryDrawing } from '@/components/illustrations/CategoryDrawing';
 import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -369,7 +370,11 @@ export default function CategoryShow({
                             )}
                         </div>
 
-                        {!isHub && (
+                        {isHub ? (
+                            <div className="w-full lg:w-72">
+                                <CategoryDrawing slug={category.slug} />
+                            </div>
+                        ) : (
                             <div className="flex flex-col items-start gap-2 lg:items-end">
                                 <div className="border border-border bg-background px-3 py-2 font-mono text-xs tabular-nums">
                                     <span className="font-semibold text-foreground">{products.total}</span>{' '}

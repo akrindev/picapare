@@ -133,3 +133,77 @@
         transform: scaleX(-1);
     }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+    .picapare-brand :is(.brand-cap, .brand-spine) {
+        transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .picapare-brand .brand-cap {
+        --offset: translateY(-5px);
+    }
+
+    .picapare-brand .brand-spine {
+        --offset: translateX(-4px);
+    }
+
+    @starting-style {
+        .picapare-brand :is(.brand-cap, .brand-spine) {
+            transform: var(--offset);
+        }
+    }
+
+    a:is(:hover, :focus-visible) .picapare-brand :is(.brand-cap, .brand-spine) {
+        transform: var(--offset);
+    }
+}
+
+.processor-chip {
+    --seated: 64px;
+    --lifted: -14px;
+    transform: translateY(var(--lifted));
+}
+
+.processor-cover {
+    --seated: 30px;
+    --lifted: -126px;
+    transform: translateY(var(--lifted));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .processor-chip,
+    .processor-cover {
+        animation: assemble 6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    .processor .signal {
+        animation: transmit 3s linear infinite;
+    }
+
+    .processor[data-paused='true'] :is(.processor-chip, .processor-cover, .signal) {
+        animation-play-state: paused;
+    }
+}
+
+@keyframes assemble {
+    0%,
+    100% {
+        transform: translateY(var(--seated));
+    }
+    23%,
+    78% {
+        transform: translateY(var(--lifted));
+    }
+    51% {
+        transform: translateY(calc(var(--lifted) + 10px));
+    }
+}
+
+@keyframes transmit {
+    from {
+        stroke-dashoffset: 8;
+    }
+    to {
+        stroke-dashoffset: -102;
+    }
+}
