@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ChevronDownIcon, GlobeIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Brand } from '@/components/layout/Brand';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -28,19 +29,6 @@ const THEME_STORAGE_KEY = 'picapare:theme:v1';
 export interface HeaderProps {
     onOpenSearch: () => void;
     activeCategorySlug?: string;
-}
-
-function BrandMark() {
-    return (
-        <svg viewBox="0 0 24 24" className="size-5 shrink-0" aria-hidden="true">
-            <rect x="1" y="1" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <line x1="1" y1="12" x2="23" y2="12" stroke="currentColor" strokeWidth="1" opacity="0.35" />
-            <line x1="12" y1="1" x2="12" y2="23" stroke="currentColor" strokeWidth="1" opacity="0.35" />
-            <rect x="5" y="5" width="6" height="14" fill="#D94E2A" />
-            <rect x="13" y="5" width="6" height="6" fill="currentColor" />
-            <rect x="13" y="13" width="6" height="6" fill="none" stroke="currentColor" strokeWidth="1.25" />
-        </svg>
-    );
 }
 
 function CategoryDropdownItem({
@@ -190,10 +178,9 @@ export function Header({ onOpenSearch, activeCategorySlug }: HeaderProps) {
             <div className="mx-auto flex h-full max-w-7xl items-center gap-2 px-4 sm:px-6">
                 <Link
                     href={localePath(locale)}
-                    className="flex shrink-0 items-center gap-2.5 pe-3 text-foreground transition-opacity hover:opacity-80"
+                    className="flex shrink-0 items-center pe-2 text-xl sm:pe-4 sm:text-[22px]"
                 >
-                    <BrandMark />
-                    <span className="font-mono text-sm font-semibold tracking-[0.16em] uppercase">PICAPARE</span>
+                    <Brand />
                 </Link>
 
                 <span className="hidden h-5 w-px bg-border lg:inline-block" aria-hidden="true" />
@@ -358,8 +345,9 @@ export function Header({ onOpenSearch, activeCategorySlug }: HeaderProps) {
                             className="w-80 rounded-none border-border bg-background p-0 shadow-none"
                         >
                             <SheetHeader className="border-b border-border px-4 py-3 text-start">
-                                <SheetTitle className="font-mono text-xs tracking-[0.16em] uppercase">
-                                    PICAPARE // {LOCALE_META[locale].shortLabel}
+                                <SheetTitle className="flex items-center gap-3 text-lg">
+                                    <Brand />
+                                    <span className="font-mono text-xs">{LOCALE_META[locale].shortLabel}</span>
                                 </SheetTitle>
                             </SheetHeader>
 

@@ -1,6 +1,7 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, Lock } from 'lucide-react';
 import { type FormEvent, useEffect } from 'react';
+import { Brand } from '@/components/layout/Brand';
 import { FieldError } from '@/components/admin/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,10 +38,9 @@ export default function AdminLogin() {
             <Head title="Admin Sign In — PICAPARE" />
 
             <header className="flex h-14 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
-                <div className="flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.14em] uppercase">
-                    <span className="inline-block size-3 bg-primary" aria-hidden="true" />
-                    <span>PICAPARE</span>
-                    <span className="border border-border bg-muted px-1.5 py-0.5 text-[10px] tracking-widest text-muted-foreground">
+                <div className="flex items-center gap-2">
+                    <Brand />
+                    <span className="border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] tracking-widest text-muted-foreground">
                         ADMIN
                     </span>
                 </div>

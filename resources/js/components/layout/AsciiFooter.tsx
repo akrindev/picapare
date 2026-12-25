@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
+import { Brand } from '@/components/layout/Brand';
 import { getMessages, LOCALE_META, localePath } from '@/lib/i18n';
 import type { SharedProps } from '@/types/picapare';
 
@@ -193,9 +194,9 @@ export function AsciiFooter() {
 
             <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
                 <div className="flex flex-col gap-2 text-start">
-                    <span className="font-mono text-xs font-semibold tracking-[0.18em] text-foreground uppercase">
-                        PICAPARE
-                    </span>
+                    <Link href={localePath(locale)} className="flex w-fit text-lg">
+                        <Brand />
+                    </Link>
                     <p className="text-xs leading-relaxed text-muted-foreground">{t.footer.blueprintNote}</p>
                     <p className="pt-2 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
                         {t.common.brandTagline}

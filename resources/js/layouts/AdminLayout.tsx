@@ -13,6 +13,7 @@ import {
     X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { Brand } from '@/components/layout/Brand';
 import { getFlashString } from '@/components/admin/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -146,8 +147,7 @@ export function AdminLayout({ title, subtitle, actions, children }: AdminLayoutP
             <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-border bg-card lg:flex">
                 <div className="flex h-14 items-center gap-2.5 border-b border-border px-4">
                     <Link href="/admin" className="flex items-center gap-2">
-                        <span className="inline-block size-3 shrink-0 bg-primary" aria-hidden="true" />
-                        <span className="font-mono text-xs font-semibold tracking-[0.14em] uppercase">PICAPARE</span>
+                        <Brand />
                         <span className="border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
                             ADMIN
                         </span>
@@ -167,9 +167,9 @@ export function AdminLayout({ title, subtitle, actions, children }: AdminLayoutP
                     />
                     <aside className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-e border-border bg-card">
                         <div className="flex h-14 items-center justify-between border-b border-border px-4">
-                            <span className="flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.14em] uppercase">
-                                <span className="inline-block size-3 shrink-0 bg-primary" aria-hidden="true" />
-                                PICAPARE // ADMIN
+                            <span className="flex items-center gap-2">
+                                <Brand />
+                                <span className="font-mono text-xs">ADMIN</span>
                             </span>
                             <Button
                                 type="button"
