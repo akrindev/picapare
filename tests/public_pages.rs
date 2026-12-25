@@ -1059,3 +1059,152 @@ async fn bundled_brand_logos_resolve_in_inertia_props_and_serve_static_webp(app:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn category_facets_sort_by_popularity_and_editorial_seeder_supports_imported_slugs(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    seed_fx_rates().await?;
+    let _admin = User::factory().admin().create().await?;
+
+    let gpus = create!(Category {
+        slug: "gpus",
+        name: localized("GPUs", "GPU", "GPU", "بطاقات الرسومات"),
+        tagline: localized("Compare GPUs", "Bandingkan GPU", "GPUを比較", "قارن البطاقات"),
+        is_comparable: true,
+        sort_order: 1,
+    })
+    .await?;
+    let group = create!(SpecGroup {
+        category_id: gpus.id,
+        slug: "core",
+        name: localized("Core", "Inti", "コア", "النواة"),
+        score_weight: 1.0,
+        sort_order: 1,
+    })
+    .await?;
+    create!(SpecDefinition {
+        category_id: gpus.id,
+        spec_group_id: group.id,
+        key: "vram_gb",
+        label: localized("VRAM", "VRAM", "VRAM", "الذاكرة"),
+        data_type: SpecDataType::Integer,
+        unit: Some("GB".to_owned()),
+        polarity: SpecPolarity::HigherBetter,
+        scoring_weight: 1.0,
+        is_filterable: true,
+        sort_order: 1,
+    })
+    .await?;
+    create!(SpecDefinition {
+        category_id: gpus.id,
+        spec_group_id: group.id,
+        key: "empty_tier",
+        label: localized("Empty Tier", "Kosong", "空", "فارغ"),
+        data_type: SpecDataType::Enum,
+        polarity: SpecPolarity::InfoOnly,
+        scoring_weight: 0.0,
+        is_filterable: true,
+        sort_order: 2,
+    })
+    .await?;
+    create!(SpecDefinition {
+        category_id: gpus.id,
+        spec_group_id: group.id,
+        key: "memory_type",
+        label: localized("Memory", "Memori", "メモリ", "الذاكرة"),
+        data_type: SpecDataType::Enum,
+        polarity: SpecPolarity::InfoOnly,
+        scoring_weight: 0.0,
+        is_filterable: true,
+        sort_order: 3,
+    })
+    .await?;
+
+    let nvidia = create!(Brand {
+        slug: "nvidia",
+        name: "NVIDIA"
+    })
+    .await?;
+    let amd = create!(Brand {
+        slug: "amd",
+        name: "AMD"
+    })
+    .await?;
+    let intel = create!(Brand {
+        slug: "intel",
+        name: "Intel"
+    })
+    .await?;
+
+    create_published_product_with_variant(
+        &gpus,
+        &nvidia,
+        "geforce-rtx-5090",
+        "GeForce RTX 5090",
+        "RTX5090",
+        json!({ "vram_gb": 32, "memory_type": "gddr7" }),
+        199_900,
+        vec![],
+    )
+    .await?;
+    create_published_product_with_variant(
+        &gpus,
+        &nvidia,
+        "geforce-rtx-5080",
+        "GeForce RTX 5080",
+        "RTX5080",
+        json!({ "vram_gb": 16, "memory_type": "gddr7" }),
+        99_900,
+        vec![],
+    )
+    .await?;
+    create_published_product_with_variant(
+        &gpus,
+        &amd,
+        "radeon-rx-9070-xt",
+        "Radeon RX 9070 XT",
+        "RX9070XT",
+        json!({ "vram_gb": 16, "memory_type": "gddr6" }),
+        59_900,
+        vec![],
+    )
+    .await?;
+    create_published_product_with_variant(
+        &gpus,
+        &intel,
+        "arc-b580",
+        "Arc B580",
+        "B580",
+        json!({ "vram_gb": 12, "memory_type": "gddr6x" }),
+        24_900,
+        vec![],
+    )
+    .await?;
+    recompute_category_scores(gpus.id).await?;
+
+    // Run resilient seeder twice to verify idempotency on imported-style slugs.
+    app::seeders::blog_and_featured().await?;
+    app::seeders::blog_and_featured().await?;
+
+    let gpu_res = app.get("/id/c/gpus").await;
+    gpu_res.assert_ok();
+    gpu_res
+        .assert_inertia()
+        .equals("brands.0.slug", "nvidia")
+        .has_count("filterDefinitions", 2)
+        .equals("filterDefinitions.0.key", "vram_gb")
+        .equals("filterDefinitions.1.key", "memory_type")
+        .equals("filterDefinitions.1.options.0", "gddr7");
+
+    let home_res = app.get("/id").await;
+    home_res.assert_ok();
+    let home = home_res.assert_inertia();
+    home.has_count("featuredComparisons", 1)
+        .equals("featuredComparisons.0.shortSlug", "desktop-gpus-2025")
+        .has_count("featuredComparisons.0.items", 4)
+        .has_count("latestPosts", 4);
+
+    Ok(())
+}

@@ -4,6 +4,7 @@ import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
+import { editorialCoverCategory } from '@/lib/blog';
 import { getMessages, localePath } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { BlogIndexPageProps } from '@/types/picapare';
@@ -192,7 +193,7 @@ export default function BlogIndex({ posts, blogCategories, blogTags, activeCateg
                                     <ProductImage
                                         src={post.coverImageUrl}
                                         alt={post.title}
-                                        categorySlug="article"
+                                        categorySlug={editorialCoverCategory(post.tags)}
                                         className="aspect-[16/9] w-full"
                                     />
                                 </Link>

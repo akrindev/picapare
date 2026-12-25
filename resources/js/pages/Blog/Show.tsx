@@ -6,6 +6,7 @@ import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
+import { editorialCoverCategory } from '@/lib/blog';
 import { getMessages, localePath } from '@/lib/i18n';
 import type { BlogShowPageProps } from '@/types/picapare';
 
@@ -108,7 +109,7 @@ export default function BlogShow({ post, relatedCategory, relatedProducts, relat
                 <ProductImage
                     src={post.coverImageUrl}
                     alt={post.title}
-                    categorySlug="article"
+                    categorySlug={relatedCategory?.slug ?? editorialCoverCategory(post.tags)}
                     priority
                     className="aspect-[16/9] w-full border border-border"
                 />

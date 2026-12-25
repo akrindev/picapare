@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
@@ -345,16 +345,25 @@ async fn load_category_facets(
         .get()
         .await?;
 
-    let mut brands_by_slug: BTreeMap<String, BrandDto> = BTreeMap::new();
+    let mut brands_with_counts: HashMap<String, (u64, BrandDto)> = HashMap::new();
     for product in &published {
-        brands_by_slug
+        brands_with_counts
             .entry(product.brand.slug.clone())
-            .or_insert_with(|| brand_dto(&product.brand));
+            .and_modify(|(count, _)| *count += 1)
+            .or_insert_with(|| (1, brand_dto(&product.brand)));
     }
+    let mut sorted_brands: Vec<(u64, BrandDto)> = brands_with_counts.into_values().collect();
+    sorted_brands.sort_by(|(count_a, a), (count_b, b)| {
+        count_b
+            .cmp(count_a)
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+            .then_with(|| a.slug.cmp(&b.slug))
+    });
+    let brands: Vec<BrandDto> = sorted_brands.into_iter().map(|(_, dto)| dto).collect();
 
     let mut facets = Vec::with_capacity(filterable_defs.len());
     for def in filterable_defs {
-        let mut options = BTreeSet::new();
+        let mut option_counts: HashMap<String, u64> = HashMap::new();
         let mut min_value: Option<f64> = None;
         let mut max_value: Option<f64> = None;
 
@@ -371,24 +380,37 @@ async fn load_category_facets(
                 }
                 SpecDataType::Enum | SpecDataType::String => {
                     if let Some(text) = val.as_str().filter(|s| !s.is_empty()) {
-                        options.insert(text.to_owned());
+                        *option_counts.entry(text.to_owned()).or_insert(0) += 1;
                     }
                 }
                 SpecDataType::MultiEnum => {
                     if let Some(items) = val.as_array() {
                         for item in items.iter().filter_map(Value::as_str) {
                             if !item.is_empty() {
-                                options.insert(item.to_owned());
+                                *option_counts.entry(item.to_owned()).or_insert(0) += 1;
                             }
                         }
                     }
                 }
                 SpecDataType::Boolean => {
-                    options.insert("true".to_owned());
-                    options.insert("false".to_owned());
+                    option_counts.entry("true".to_owned()).or_insert(0);
+                    option_counts.entry("false".to_owned()).or_insert(0);
                 }
             }
         }
+
+        let is_numeric = matches!(def.data_type, SpecDataType::Number | SpecDataType::Integer);
+        if is_numeric && min_value.is_none() && max_value.is_none() {
+            continue;
+        }
+        if !is_numeric && option_counts.is_empty() {
+            continue;
+        }
+
+        let mut sorted_options: Vec<(String, u64)> = option_counts.into_iter().collect();
+        sorted_options
+            .sort_by(|(opt_a, count_a), (opt_b, count_b)| count_b.cmp(count_a).then_with(|| opt_a.cmp(opt_b)));
+        let options: Vec<String> = sorted_options.into_iter().map(|(opt, _)| opt).collect();
 
         facets.push(FilterDefinitionDto {
             id: def.id,
@@ -397,11 +419,11 @@ async fn load_category_facets(
             tooltip: def.tooltip.resolve(locale).to_owned(),
             data_type: def.data_type,
             unit: def.unit.clone(),
-            options: options.into_iter().collect(),
+            options,
             min_value,
             max_value,
         });
     }
 
-    Ok((facets, brands_by_slug.into_values().collect()))
+    Ok((facets, brands))
 }
