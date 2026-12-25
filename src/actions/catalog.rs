@@ -123,6 +123,7 @@ pub struct ProductSummaryDto {
     pub category: CategoryRefDto,
     pub default_variant: Option<VariantSummaryDto>,
     pub primary_image: Option<ImageDto>,
+    pub preview_specs: Map<String, Value>,
     pub overall_score: Option<f64>,
     pub data_completeness: f64,
 }
@@ -134,9 +135,11 @@ pub struct ComparisonItemPreviewDto {
     pub slug: String,
     pub name: String,
     pub brand_name: String,
+    pub brand_logo_url: Option<String>,
     pub variant_slug: Option<String>,
     pub variant_label: Option<String>,
     pub primary_image: Option<ImageDto>,
+    pub preview_specs: Map<String, Value>,
     pub price: Option<ResolvedPriceDto>,
     pub overall_score: Option<f64>,
 }
@@ -305,7 +308,7 @@ pub fn brand_dto(brand: &Brand) -> BrandDto {
         id: brand.id,
         slug: brand.slug.clone(),
         name: brand.name.clone(),
-        logo_url: brand.logo_url.clone(),
+        logo_url: crate::actions::brand_logos::resolve_logo_url(brand),
     }
 }
 
@@ -476,6 +479,25 @@ pub async fn resolve_primary_image_urls(products: &[Product], locale: Locale) ->
     map
 }
 
+fn preview_specs(product: &Product, variant: Option<&ProductVariant>) -> Map<String, Value> {
+    // Cards only need these measurements, not the full spec sheet for every product.
+    [
+        "display_size_in",
+        "screen_size_in",
+        "cores",
+        "vram_gb",
+        "net_capacity_l",
+    ]
+    .into_iter()
+    .filter_map(|key| {
+        let value = variant
+            .and_then(|v| v.spec_overrides.get(key))
+            .or_else(|| product.base_specs.get(key))?;
+        value.is_number().then(|| (key.to_owned(), value.clone()))
+    })
+    .collect()
+}
+
 pub fn product_summary_dto(
     product: &Product,
     primary_image: Option<ImageDto>,
@@ -497,6 +519,7 @@ pub fn product_summary_dto(
         category: category_ref(&product.category, locale),
         default_variant: default_variant.map(|variant| variant_summary_dto(variant, rates, currency)),
         primary_image,
+        preview_specs: preview_specs(product, default_variant),
         overall_score: overall_score(&active_scores),
         data_completeness: product.data_completeness,
     }
@@ -610,9 +633,11 @@ pub async fn build_comparison_summaries(
                 slug: product.slug.clone(),
                 name: product.name.clone(),
                 brand_name: product.brand.name.clone(),
+                brand_logo_url: crate::actions::brand_logos::resolve_logo_url(&product.brand),
                 variant_slug: variant.map(|v| v.slug.clone()),
                 variant_label: variant.map(|v| v.label.clone()),
                 primary_image,
+                preview_specs: preview_specs(product, variant),
                 price: variant.map(|v| resolve_price_dto(v, rates, currency)),
                 overall_score: overall_score(&scores),
             });

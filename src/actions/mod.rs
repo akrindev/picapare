@@ -1,5 +1,6 @@
 pub mod admin_tokens;
 pub mod blog;
+pub mod brand_logos;
 pub mod catalog;
 pub mod comparisons;
 pub mod exchange_rates;

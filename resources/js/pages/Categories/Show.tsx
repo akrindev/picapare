@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { CategoryDrawing } from '@/components/illustrations/CategoryDrawing';
 import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ProductImage } from '@/components/ui/product-image';
@@ -85,13 +86,19 @@ function FilterSidebarContent({
                                     type="button"
                                     onClick={() => onToggleBrand(brand.slug)}
                                     className={cn(
-                                        'cursor-pointer border px-2 py-1 text-[11px] font-medium transition-colors',
+                                        'inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 text-[11px] font-medium transition-colors',
                                         active
                                             ? 'border-primary bg-primary text-primary-foreground'
                                             : 'border-border bg-background text-foreground hover:border-foreground',
                                     )}
                                 >
-                                    {brand.name}
+                                    <BrandBadge
+                                        name={brand.name}
+                                        logoUrl={brand.logoUrl}
+                                        size="xs"
+                                        showLabel
+                                        inverted={active}
+                                    />
                                 </button>
                             );
                         })}
@@ -303,6 +310,7 @@ export default function CategoryShow({
             productId: product.id,
             name: product.name,
             brandName: product.brand.name,
+            brandLogoUrl: product.brand.logoUrl,
             categorySlug: category.slug,
             variantSlug: product.defaultVariant?.slug ?? null,
             variantLabel: product.defaultVariant?.label ?? null,
@@ -591,6 +599,8 @@ export default function CategoryShow({
                                             >
                                                 <ProductImage
                                                     src={product.primaryImage?.url}
+                                                    brandName={product.brand.name}
+                                                    specs={product.previewSpecs}
                                                     alt={product.primaryImage?.altText || product.name}
                                                     categorySlug={category.slug}
                                                     className="aspect-[4/3] w-full"
@@ -604,7 +614,11 @@ export default function CategoryShow({
 
                                             <div className="flex flex-1 flex-col gap-2.5 p-4">
                                                 <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground uppercase">
-                                                    <span className="truncate">{product.brand.name}</span>
+                                                    <BrandBadge
+                                                        name={product.brand.name}
+                                                        logoUrl={product.brand.logoUrl}
+                                                        size="sm"
+                                                    />
                                                     <span className="truncate">{product.modelCode}</span>
                                                 </div>
 

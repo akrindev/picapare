@@ -112,6 +112,7 @@ export interface ProductSummary {
     category: CategoryRef;
     defaultVariant: VariantSummary | null;
     primaryImage: ProductImageItem | null;
+    previewSpecs: Record<string, number>;
     overallScore: number | null;
     dataCompleteness: number;
 }
@@ -121,9 +122,11 @@ export interface ComparisonItemPreview {
     slug: string;
     name: string;
     brandName: string;
+    brandLogoUrl: string | null;
     variantSlug: string | null;
     variantLabel: string | null;
     primaryImage: ProductImageItem | null;
+    previewSpecs: Record<string, number>;
     price: ResolvedPrice | null;
     overallScore: number | null;
 }
@@ -396,6 +399,7 @@ export interface CompareTrayItem {
     productId?: number;
     name: string;
     brandName: string;
+    brandLogoUrl?: string | null;
     categorySlug: string;
     variantSlug?: string | null;
     variantLabel?: string | null;

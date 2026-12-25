@@ -226,7 +226,7 @@ async fn home_and_standalone_category_pages_render_expected_inertia_props_and_fi
         "zen-32",
         "Zen Ultra 32",
         "ZU32",
-        json!({ "ram_gb": 32, "panel_type": "oled" }),
+        json!({ "ram_gb": 32, "panel_type": "oled", "display_size_in": 15.6 }),
         210_000,
         vec![],
     )
@@ -303,6 +303,11 @@ async fn home_and_standalone_category_pages_render_expected_inertia_props_and_fi
         .has_count("categories", 1)
         .equals("categories.0.children.0.slug", "laptops")
         .has_count("featuredComparisons", 1)
+        .equals("featuredComparisons.0.items.0.previewSpecs", json!({}))
+        .equals(
+            "featuredComparisons.0.items.1.previewSpecs",
+            json!({ "display_size_in": 15.6 }),
+        )
         .has_count("latestProducts", 2)
         .has_count("latestPosts", 1)
         .satisfies("latestProducts", |items: Vec<Value>| {
@@ -343,6 +348,7 @@ async fn home_and_standalone_category_pages_render_expected_inertia_props_and_fi
         .equals("filterDefinitions.0.key", "ram_gb")
         .has_count("products.data", 1)
         .equals("products.data.0.slug", "zen-32")
+        .equals("products.data.0.previewSpecs", json!({ "display_size_in": 15.6 }))
         .has_count("featuredComparisons", 1)
         .has_count("relatedPosts", 1);
 
@@ -893,6 +899,163 @@ async fn search_api_and_blog_category_tag_pages_work(app: Application) -> larave
         .equals("relatedCategory.slug", "laptops");
 
     app.get("/en/blog/draft-post").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bundled_brand_logos_resolve_in_inertia_props_and_serve_static_webp(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    seed_fx_rates().await?;
+    let (_hub, laptops, _group, _ram, _panel) = seed_laptop_schema().await?;
+
+    let asus = create!(Brand {
+        slug: "asus",
+        name: "Asus"
+    })
+    .await?;
+    let samaung = create!(Brand {
+        slug: "samaung",
+        name: "Samaung"
+    })
+    .await?;
+    let apple = create!(Brand {
+        slug: "apple",
+        name: "Apple",
+        logo_url: Some("/custom/apple.webp".to_owned()),
+    })
+    .await?;
+
+    let (p_asus, _) = create_published_product_with_variant(
+        &laptops,
+        &asus,
+        "asus-zenbook",
+        "Asus Zenbook",
+        "AZ1",
+        json!({ "ram_gb": 16 }),
+        120_000,
+        vec![],
+    )
+    .await?;
+    let (p_samaung, _) = create_published_product_with_variant(
+        &laptops,
+        &samaung,
+        "samaung-book",
+        "Samaung Book",
+        "SB1",
+        json!({ "ram_gb": 32 }),
+        150_000,
+        vec![],
+    )
+    .await?;
+    let (_p_apple, _) = create_published_product_with_variant(
+        &laptops,
+        &apple,
+        "apple-macbook",
+        "Apple MacBook",
+        "MB1",
+        json!({ "ram_gb": 16 }),
+        190_000,
+        vec![],
+    )
+    .await?;
+    recompute_category_scores(laptops.id).await?;
+
+    upsert_featured(UpsertFeaturedComparisonInput {
+        category_slug: laptops.slug.clone(),
+        short_slug: Some("asus-vs-samaung".to_owned()),
+        title: Some(localized(
+            "Asus vs Samaung",
+            "Asus vs Samaung",
+            "Asus vs Samaung",
+            "Asus vs Samaung",
+        )),
+        items: vec![
+            ComparisonItem {
+                product_id: p_asus.id,
+                variant_id: None,
+            },
+            ComparisonItem {
+                product_id: p_samaung.id,
+                variant_id: None,
+            },
+        ],
+        is_featured: true,
+    })
+    .await?;
+
+    let home_res = app.get("/en").await;
+    home_res.assert_ok();
+    let home = home_res.assert_inertia();
+    home.equals("featuredComparisons.0.items.0.brandLogoUrl", "/images/brands/asus.webp")
+        .equals(
+            "featuredComparisons.0.items.1.brandLogoUrl",
+            "/images/brands/samsung.webp",
+        )
+        .satisfies("latestProducts", |items: Vec<Value>| {
+            let find = |slug: &str| {
+                items
+                    .iter()
+                    .find(|p| p["slug"] == slug)
+                    .and_then(|p| p["brand"]["logoUrl"].as_str())
+                    .map(str::to_owned)
+            };
+            find("asus-zenbook").as_deref() == Some("/images/brands/asus.webp")
+                && find("samaung-book").as_deref() == Some("/images/brands/samsung.webp")
+                && find("apple-macbook").as_deref() == Some("/custom/apple.webp")
+        });
+
+    let cat_res = app.get("/en/c/laptops").await;
+    cat_res.assert_ok();
+    let cat = cat_res.assert_inertia();
+    cat.satisfies("brands", |brands: Vec<Value>| {
+        let find = |slug: &str| {
+            brands
+                .iter()
+                .find(|b| b["slug"] == slug)
+                .and_then(|b| b["logoUrl"].as_str())
+                .map(str::to_owned)
+        };
+        find("asus").as_deref() == Some("/images/brands/asus.webp")
+            && find("samaung").as_deref() == Some("/images/brands/samsung.webp")
+            && find("apple").as_deref() == Some("/custom/apple.webp")
+    })
+    .satisfies("products.data", |items: Vec<Value>| {
+        let find = |slug: &str| {
+            items
+                .iter()
+                .find(|p| p["slug"] == slug)
+                .and_then(|p| p["brand"]["logoUrl"].as_str())
+                .map(str::to_owned)
+        };
+        find("asus-zenbook").as_deref() == Some("/images/brands/asus.webp")
+            && find("samaung-book").as_deref() == Some("/images/brands/samsung.webp")
+            && find("apple-macbook").as_deref() == Some("/custom/apple.webp")
+    });
+
+    let product_res = app.get("/en/p/samaung-book").await;
+    product_res.assert_ok();
+    product_res
+        .assert_inertia()
+        .equals("brand.logoUrl", "/images/brands/samsung.webp");
+
+    let compare_res = app
+        .get("/en/compare/laptops?items=asus-zenbook,samaung-book,apple-macbook")
+        .await;
+    compare_res.assert_ok();
+    compare_res
+        .assert_inertia()
+        .equals("items.0.brand.logoUrl", "/images/brands/asus.webp")
+        .equals("items.1.brand.logoUrl", "/images/brands/samsung.webp")
+        .equals("items.2.brand.logoUrl", "/custom/apple.webp");
+
+    let search_res = app.get("/api/search?q=Samaung&category=laptops").await;
+    search_res
+        .assert_ok()
+        .assert_json_path("products.0.brand.logoUrl", "/images/brands/samsung.webp");
+
+    let asset = app.get("/images/brands/asus.webp").await;
+    asset.assert_ok().assert_header_contains("content-type", "image/webp");
 
     Ok(())
 }

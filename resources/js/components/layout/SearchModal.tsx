@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowRightIcon, FolderIcon, SearchIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { BrandBadge } from '@/components/ui/brand-badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ProductImage } from '@/components/ui/product-image';
@@ -198,15 +199,19 @@ export function SearchModal({
                                                 >
                                                     <ProductImage
                                                         src={product.primaryImage?.url}
+                                                        brandName={product.brand.name}
+                                                        specs={product.previewSpecs}
                                                         alt={product.name}
                                                         categorySlug={product.category.slug}
                                                         className="size-12 shrink-0 border border-border"
                                                     />
                                                     <div className="min-w-0 flex-1">
                                                         <div className="flex items-center gap-2">
-                                                            <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                                                {product.brand.name}
-                                                            </span>
+                                                            <BrandBadge
+                                                                name={product.brand.name}
+                                                                logoUrl={product.brand.logoUrl}
+                                                                size="xs"
+                                                            />
                                                             <Badge
                                                                 variant="outline"
                                                                 className="h-4 rounded-none px-1.5 font-mono text-[9px] uppercase"
@@ -246,15 +251,19 @@ export function SearchModal({
                                                 >
                                                     <ProductImage
                                                         src={product.primaryImage?.url}
+                                                        brandName={product.brand.name}
+                                                        specs={product.previewSpecs}
                                                         alt={product.name}
                                                         categorySlug={product.category.slug}
                                                         className="size-12 shrink-0 border border-border"
                                                     />
                                                     <div className="min-w-0 flex-1">
                                                         <div className="flex items-center gap-2">
-                                                            <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-                                                                {product.brand.name}
-                                                            </span>
+                                                            <BrandBadge
+                                                                name={product.brand.name}
+                                                                logoUrl={product.brand.logoUrl}
+                                                                size="xs"
+                                                            />
                                                             <Badge
                                                                 variant="outline"
                                                                 className="h-4 rounded-none px-1.5 font-mono text-[9px] uppercase"
