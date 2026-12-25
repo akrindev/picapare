@@ -23,6 +23,8 @@ pub fn routes(route: &mut Router) {
         .group(|route| {
             route.post("/logout", admin::sessions::destroy);
             route.get("/", admin::dashboard::show);
+            route.get("/settings", admin::settings::edit);
+            route.put("/settings", admin::settings::update);
 
             route.get("/products", admin::products::index);
             route.get("/products/create", admin::products::create);

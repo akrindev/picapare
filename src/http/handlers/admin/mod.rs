@@ -8,6 +8,7 @@ pub mod mcp_tokens;
 pub mod products;
 pub mod reviews;
 pub mod sessions;
+pub mod settings;
 pub mod sync_runs;
 pub mod variants;
 

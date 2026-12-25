@@ -11,4 +11,5 @@ pub mod products;
 pub mod review_search;
 pub mod reviews;
 pub mod scoring;
+pub mod site_settings;
 pub mod variants;

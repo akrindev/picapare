@@ -9,6 +9,7 @@ import {
     LogOut,
     Menu,
     Package,
+    Settings,
     Tags,
     X,
 } from 'lucide-react';
@@ -76,6 +77,12 @@ const NAV_ITEMS: NavItem[] = [
         href: '/admin/mcp-tokens',
         icon: KeyRound,
         match: (path) => path.startsWith('/admin/mcp-tokens'),
+    },
+    {
+        label: 'Settings',
+        href: '/admin/settings',
+        icon: Settings,
+        match: (path) => path === '/admin/settings',
     },
 ];
 
