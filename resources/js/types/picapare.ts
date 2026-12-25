@@ -262,6 +262,7 @@ export type ExchangeRateMap = Record<string, string>;
 
 export interface SharedProps {
     [key: string]: unknown;
+    tracking: import('@/lib/analytics').Tracking | null;
     name: string;
     status: string | null;
     locale: Locale;

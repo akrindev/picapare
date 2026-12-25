@@ -4,6 +4,7 @@ import { AsciiFooter } from '@/components/layout/AsciiFooter';
 import { CompareDock } from '@/components/layout/CompareDock';
 import { Header } from '@/components/layout/Header';
 import { SearchModal } from '@/components/layout/SearchModal';
+import { TrackingConsent } from '@/components/layout/TrackingConsent';
 import { PageTransition } from '@/components/motion/page-transition';
 import { useCompareTray } from '@/lib/compare-tray';
 import { cn } from '@/lib/utils';
@@ -25,6 +26,7 @@ export function PublicLayout({
     const page = usePage<SharedProps>();
     const { locale, dir, status } = page.props;
     const { totalCount } = useCompareTray();
+    const [managingTracking, setManagingTracking] = useState(false);
 
     const [internalSearchOpen, setInternalSearchOpen] = useState(false);
     const searchOpen = searchOpenExternal ?? internalSearchOpen;
@@ -71,6 +73,7 @@ export function PublicLayout({
     return (
         <div className={cn('flex min-h-screen flex-col bg-background text-foreground', totalCount > 0 && 'pb-16')}>
             <Header onOpenSearch={() => setSearchOpen(true)} activeCategorySlug={activeCategorySlug} />
+            <TrackingConsent managing={managingTracking} onClose={() => setManagingTracking(false)} />
 
             {flashMessage && (
                 <div className="border-b border-border bg-card">
@@ -86,7 +89,7 @@ export function PublicLayout({
                 <PageTransition transitionKey={page.url.split('?')[0]}>{children}</PageTransition>
             </main>
 
-            <AsciiFooter />
+            <AsciiFooter onManageTracking={() => setManagingTracking(true)} />
 
             <CompareDock currentCategorySlug={activeCategorySlug} />
 

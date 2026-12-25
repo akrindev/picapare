@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/layout/Brand';
+import { privacyText } from '@/components/layout/TrackingConsent';
 import { getMessages, LOCALE_META, localePath } from '@/lib/i18n';
 import type { SharedProps } from '@/types/picapare';
 
@@ -88,8 +89,8 @@ function formatSyncTimestamp(raw: string | null, fallback: string): string {
     return trimmed;
 }
 
-export function AsciiFooter() {
-    const { locale, dir, currency, exchangeRates, lastFxSync, categories } = usePage<SharedProps>().props;
+export function AsciiFooter({ onManageTracking }: { onManageTracking: () => void }) {
+    const { locale, dir, currency, exchangeRates, lastFxSync, categories, tracking } = usePage<SharedProps>().props;
     const t = getMessages(locale);
 
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -261,10 +262,22 @@ export function AsciiFooter() {
                     </h3>
                     <ul className="flex flex-col gap-1.5 font-mono text-xs">
                         <li>
-                            <Link href="/admin" className="text-muted-foreground transition-colors hover:text-primary">
+                            {/* Leave the public document and its optional analytics scripts behind. */}
+                            <a href="/admin" className="text-muted-foreground transition-colors hover:text-primary">
                                 {t.footer.adminConsole}
-                            </Link>
+                            </a>
                         </li>
+                        {(tracking?.ga || tracking?.pixel) && (
+                            <li>
+                                <button
+                                    type="button"
+                                    className="cursor-pointer text-muted-foreground hover:text-primary"
+                                    onClick={onManageTracking}
+                                >
+                                    {privacyText[locale].manage}
+                                </button>
+                            </li>
+                        )}
                         <li className="text-muted-foreground">0px // SWISS BLUEPRINT</li>
                         <li className="text-muted-foreground">4 LOCALES // 6 FX</li>
                     </ul>
