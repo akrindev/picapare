@@ -170,6 +170,10 @@ export interface Messages {
         activeFilters: string;
         searchInCategory: string;
         brandsLabel: string;
+        filterBrandsPlaceholder: string;
+        filterOptionsPlaceholder: string;
+        showAll: string;
+        showFewer: string;
         sortLabel: string;
         sortOptions: {
             newest: string;
@@ -470,6 +474,10 @@ const MESSAGES: Record<Locale, Messages> = {
             activeFilters: 'Active',
             searchInCategory: 'Filter by name or model code...',
             brandsLabel: 'Brand',
+            filterBrandsPlaceholder: 'Filter brands...',
+            filterOptionsPlaceholder: 'Filter options...',
+            showAll: 'Show all',
+            showFewer: 'Show fewer',
             sortLabel: 'Sort by',
             sortOptions: {
                 newest: 'Newest indexed',
@@ -768,6 +776,10 @@ const MESSAGES: Record<Locale, Messages> = {
             activeFilters: 'Aktif',
             searchInCategory: 'Filter nama atau kode model...',
             brandsLabel: 'Merek',
+            filterBrandsPlaceholder: 'Cari merek...',
+            filterOptionsPlaceholder: 'Cari opsi...',
+            showAll: 'Lihat semua',
+            showFewer: 'Ringkas',
             sortLabel: 'Urutkan',
             sortOptions: {
                 newest: 'Terbaru',
@@ -1066,6 +1078,10 @@ const MESSAGES: Record<Locale, Messages> = {
             activeFilters: '適用中',
             searchInCategory: '製品名や型番で絞り込み...',
             brandsLabel: 'ブランド',
+            filterBrandsPlaceholder: 'ブランドを検索...',
+            filterOptionsPlaceholder: 'オプションを検索...',
+            showAll: 'すべて表示',
+            showFewer: '折りたたむ',
             sortLabel: '並び替え',
             sortOptions: {
                 newest: '新着順',
@@ -1363,6 +1379,10 @@ const MESSAGES: Record<Locale, Messages> = {
             activeFilters: 'نشط',
             searchInCategory: 'تصفية بالاسم أو رمز الطراز...',
             brandsLabel: 'العلامة التجارية',
+            filterBrandsPlaceholder: 'ابحث عن علامة...',
+            filterOptionsPlaceholder: 'ابحث في الخيارات...',
+            showAll: 'عرض الكل',
+            showFewer: 'عرض أقل',
             sortLabel: 'الترتيب',
             sortOptions: {
                 newest: 'الأحدث',

@@ -21,6 +21,7 @@ import { BrandBadge } from '@/components/ui/brand-badge';
 import { Button } from '@/components/ui/button';
 import { ProductImage } from '@/components/ui/product-image';
 import { PublicLayout } from '@/layouts/PublicLayout';
+import { editorialCoverCategory } from '@/lib/blog';
 import { MAX_COMPARE_ITEMS, useCompareTray } from '@/lib/compare-tray';
 import { formatMinorAmount, formatPrice, formatScore } from '@/lib/currency';
 import { getMessages, localePath, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES } from '@/lib/i18n';
@@ -229,7 +230,7 @@ function GuideCard({ post, locale }: { post: BlogPostSummary; locale: HomePagePr
             <ProductImage
                 src={post.coverImageUrl}
                 alt={post.title}
-                categorySlug="article"
+                categorySlug={editorialCoverCategory(post.tags)}
                 className="aspect-[16/9] w-full border-b border-border"
             />
             <div className="flex flex-1 flex-col gap-2 p-4">

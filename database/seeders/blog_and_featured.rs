@@ -1,12 +1,102 @@
+use std::collections::{BTreeSet, HashMap};
+
 use laravel::db::seeder;
 
 use crate::actions::blog::{
     UpsertBlogCategoryInput, UpsertBlogPostInput, UpsertBlogTagInput, upsert_category, upsert_post, upsert_tag,
 };
 use crate::actions::comparisons::{ComparisonItemInput, resolve_and_upsert_featured};
-use crate::models::{BlogStatus, Product, User, UserRole};
+use crate::models::{BlogStatus, Category, Product, ProductStatus, User, UserRole};
 
 use super::loc;
+
+async fn resolve_slot_products(category_slug: &str, slot_candidates: &[&[&str]]) -> laravel::Result<Vec<Product>> {
+    let category = Category::query()
+        .filter(Category::slug.eq(category_slug))
+        .first()
+        .await?;
+    let Some(category) = category else {
+        return Ok(Vec::new());
+    };
+
+    let mut chosen: Vec<Product> = Vec::new();
+    let mut chosen_ids: BTreeSet<u64> = BTreeSet::new();
+
+    for candidates in slot_candidates {
+        let mut found: Option<Product> = None;
+
+        // Pass 1: prefer published candidates in priority order.
+        for slug in *candidates {
+            let product = Product::query()
+                .filter(
+                    Product::category_id.eq(category.id)
+                        & Product::slug.eq(*slug)
+                        & Product::status.eq(ProductStatus::Published),
+                )
+                .first()
+                .await?;
+            if let Some(p) = product
+                && !chosen_ids.contains(&p.id)
+            {
+                found = Some(p);
+                break;
+            }
+        }
+
+        // Pass 2: allow any status (preserves tests/seeders.rs idempotency when a seeded product is drafted).
+        if found.is_none() {
+            for slug in *candidates {
+                let product = Product::query()
+                    .filter(Product::category_id.eq(category.id) & Product::slug.eq(*slug))
+                    .first()
+                    .await?;
+                if let Some(p) = product
+                    && !chosen_ids.contains(&p.id)
+                {
+                    found = Some(p);
+                    break;
+                }
+            }
+        }
+
+        if let Some(p) = found {
+            chosen_ids.insert(p.id);
+            chosen.push(p);
+        }
+    }
+
+    // Pass 3: if fewer than 2 resolved, fill up to 4 from top published products (distinct brands first).
+    if chosen.len() < 2 {
+        let fallback_pool = Product::query()
+            .filter(Product::category_id.eq(category.id) & Product::status.eq(ProductStatus::Published))
+            .order_by(Product::data_completeness.desc())
+            .order_by(Product::id.desc())
+            .limit(32)
+            .get()
+            .await?;
+
+        let mut seen_brands: BTreeSet<u64> = chosen.iter().map(|p| p.brand_id).collect();
+        for product in &fallback_pool {
+            if chosen.len() >= 4 {
+                break;
+            }
+            if !chosen_ids.contains(&product.id) && seen_brands.insert(product.brand_id) {
+                chosen_ids.insert(product.id);
+                chosen.push(product.clone());
+            }
+        }
+        for product in fallback_pool {
+            if chosen.len() >= 4 {
+                break;
+            }
+            if chosen_ids.insert(product.id) {
+                chosen.push(product);
+            }
+        }
+    }
+
+    Ok(chosen)
+}
 
 #[seeder(without_events)]
 pub async fn blog_and_featured() -> laravel::Result<()> {
@@ -15,7 +105,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
         .first_or_fail()
         .await?;
 
-    let featured_specs = [
+    let featured_specs: [(&str, &str, _, &[&[&str]]); 6] = [
         (
             "smartphones",
             "flagship-phones-2025",
@@ -26,11 +116,11 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
                 "مقارنة كاميرات وبطاريات الهواتف الرائدة 2025",
             ),
             &[
-                "iphone-16-pro-max",
-                "samsung-galaxy-s25-ultra",
-                "xiaomi-15-ultra",
-                "oneplus-13",
-            ][..],
+                &["iphone-16-pro-max", "apple-iphone-16-pro-max"],
+                &["samsung-galaxy-s25-ultra"],
+                &["xiaomi-15-ultra"],
+                &["oneplus-13"],
+            ],
         ),
         (
             "laptops",
@@ -42,11 +132,28 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
                 "مقارنة الحواسيب المحمولة الاحترافية الخفيفة",
             ),
             &[
-                "macbook-pro-14-m4-pro",
-                "lenovo-thinkpad-x1-carbon-gen-12",
-                "dell-xps-13-9350",
-                "microsoft-surface-laptop-7",
-            ][..],
+                &[
+                    "macbook-pro-14-m4-pro",
+                    "apple-macbook-pro-14-apple-m4-max-14-core-cpu",
+                    "apple-macbook-air-13-2026-apple-m5-10-core-cpu",
+                    "apple-macbook-air-apple-m1",
+                ],
+                &[
+                    "lenovo-thinkpad-x1-carbon-gen-12",
+                    "lenovo-thinkpad-t14-gen-5-intel-core-ultra-7-165u",
+                    "asus-expertbook-b6-flip-b6602fc2-mh0248x-intel-core-i7-12850hx",
+                ],
+                &[
+                    "dell-xps-13-9350",
+                    "dell-xps-14-da14260-intel-core-ultra-x9-388h",
+                    "dell-precision-5470-intel-core-i7-12800h",
+                ],
+                &[
+                    "microsoft-surface-laptop-7",
+                    "asus-rog-flow-z13-gz302-amd-ryzen-ai-max-395",
+                    "gigabyte-aero-14-oled-bmf-72esbb4sh-intel-core-i7-13700h",
+                ],
+            ],
         ),
         (
             "cpus",
@@ -58,11 +165,11 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
                 "معالجات سطح المكتب للألعاب ومحطات العمل",
             ),
             &[
-                "amd-ryzen-7-9800x3d",
-                "amd-ryzen-9-9950x",
-                "intel-core-ultra-9-285k",
-                "intel-core-i9-14900k",
-            ][..],
+                &["amd-ryzen-7-9800x3d"],
+                &["amd-ryzen-9-9950x"],
+                &["intel-core-ultra-9-285k", "intel-core-ultra-9-processor-285k"],
+                &["intel-core-i9-14900k", "intel-core-i9-processor-14900k"],
+            ],
         ),
         (
             "gpus",
@@ -74,11 +181,11 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
                 "مقارنة بطاقات الرسومات لدقة 4K والقيمة",
             ),
             &[
-                "nvidia-rtx-5090",
-                "nvidia-rtx-5080",
-                "amd-radeon-rx-9070-xt",
-                "intel-arc-b580",
-            ][..],
+                &["nvidia-rtx-5090", "geforce-rtx-5090"],
+                &["nvidia-rtx-5080", "geforce-rtx-5080"],
+                &["amd-radeon-rx-9070-xt", "radeon-rx-9070-xt"],
+                &["intel-arc-b580", "arc-b580"],
+            ],
         ),
         (
             "smart-tvs",
@@ -89,7 +196,12 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
                 "OLED vs Mini-LED テレビ徹底比較",
                 "تلفزيونات OLED مقابل Mini-LED الرائدة",
             ),
-            &["lg-g4-oled", "samsung-s90d-oled", "lg-c4-oled", "tcl-qm851g"][..],
+            &[
+                &["lg-g4-oled", "lg-oled48g5su", "lg-oled48c6pu"],
+                &["samsung-s90d-oled", "samsung-qn48s90hae", "samsung-qn42s90hae"],
+                &["lg-c4-oled", "lg-oled48c4pu", "lg-oled42c4pu"],
+                &["tcl-qm851g", "loewe-stellar-55", "loewe-stellar-42"],
+            ],
         ),
         (
             "refrigerators",
@@ -101,23 +213,30 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
                 "ثلاجات عائلية هادئة وموفرة للطاقة",
             ),
             &[
-                "bosch-serie-8-kgn86aidp",
-                "lg-instaview-gsxv90mcad",
-                "samsung-bespoke-rf65dg9h0esr",
-                "miele-kfn-4795-dd",
-            ][..],
+                &["bosch-serie-8-kgn86aidp", "bosch-b36fd10en"],
+                &["lg-instaview-gsxv90mcad", "lg-lcfc26xs", "lg-lf26c6230"],
+                &["samsung-bespoke-rf65dg9h0esr", "samsung-rf27cg5400"],
+                &["miele-kfn-4795-dd", "miele-k-2902-vi", "whirlpool-wrf995fif"],
+            ],
         ),
     ];
 
-    for (cat_slug, short_slug, title, product_slugs) in featured_specs {
-        let items: Vec<ComparisonItemInput> = product_slugs
+    let mut resolved_by_cmp: HashMap<&str, Vec<u64>> = HashMap::new();
+    for (cat_slug, short_slug, title, slot_candidates) in featured_specs {
+        let products = resolve_slot_products(cat_slug, slot_candidates).await?;
+        if products.len() < 2 {
+            continue;
+        }
+        let product_ids: Vec<u64> = products.iter().map(|p| p.id).collect();
+        let items: Vec<ComparisonItemInput> = product_ids
             .iter()
-            .map(|slug| ComparisonItemInput {
-                product_slug: Some((*slug).to_owned()),
+            .map(|pid| ComparisonItemInput {
+                product_id: Some(*pid),
                 ..Default::default()
             })
             .collect();
         resolve_and_upsert_featured(cat_slug, Some(short_slug.to_owned()), Some(title), &items, true).await?;
+        resolved_by_cmp.insert(short_slug, product_ids);
     }
 
     // 3 blog categories
@@ -179,7 +298,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
         .await?;
     }
 
-    // 6 localized blog posts linked to seeded products and featured comparisons
+    // 6 localized blog posts linked to resolved products and featured comparisons
     let post_specs = [
         (
             "sensor-size-beats-megapixels",
@@ -187,7 +306,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
             "smartphones",
             "flagship-phones-2025",
             vec!["smartphones", "buying-tips"],
-            vec!["iphone-16-pro-max", "samsung-galaxy-s25-ultra", "xiaomi-15-ultra"],
+            3_usize,
             loc(
                 "Why Optical Sensor Size Beats Raw Megapixels in 2025 Flagships",
                 "Mengapa Ukuran Sensor Optik Mengalahkan Megapiksel Mentah di Flagship 2025",
@@ -213,11 +332,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
             "laptops",
             "pro-ultrabooks-2025",
             vec!["laptops", "efficiency", "buying-tips"],
-            vec![
-                "macbook-pro-14-m4-pro",
-                "lenovo-thinkpad-x1-carbon-gen-12",
-                "dell-xps-13-9350",
-            ],
+            3_usize,
             loc(
                 "How to Pick a Pro Ultrabook: Battery Endurance vs Sustained Load",
                 "Cara Memilih Ultrabook Pro: Baterai vs Beban Kerja Berat",
@@ -243,7 +358,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
             "cpus",
             "desktop-cpus-2025",
             vec!["cpus", "efficiency"],
-            vec!["amd-ryzen-7-9800x3d", "amd-ryzen-9-9950x", "intel-core-ultra-9-285k"],
+            3_usize,
             loc(
                 "3D V-Cache vs High Core Counts: Gaming and Render Benchmarks",
                 "3D V-Cache vs Banyak Core: Benchmark Gaming & Render",
@@ -269,12 +384,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
             "gpus",
             "desktop-gpus-2025",
             vec!["gpus", "efficiency", "buying-tips"],
-            vec![
-                "nvidia-rtx-5090",
-                "nvidia-rtx-5080",
-                "amd-radeon-rx-9070-xt",
-                "intel-arc-b580",
-            ],
+            4_usize,
             loc(
                 "GPU VRAM, Memory Bandwidth & TGP: Picking the Right Tier",
                 "VRAM GPU, Bandwidth Memori & TGP: Memilih Tier yang Tepat",
@@ -300,7 +410,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
             "smart-tvs",
             "oled-vs-miniled-tvs-2025",
             vec!["smart-tvs", "efficiency"],
-            vec!["lg-g4-oled", "samsung-s90d-oled", "tcl-qm851g"],
+            3_usize,
             loc(
                 "OLED vs Mini-LED in 2025: Brightness, Contrast, and Energy Draw",
                 "OLED vs Mini-LED 2025: Kecerahan, Kontras, dan Konsumsi Daya",
@@ -326,11 +436,7 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
             "refrigerators",
             "family-refrigerators-2025",
             vec!["refrigerators", "efficiency", "buying-tips"],
-            vec![
-                "bosch-serie-8-kgn86aidp",
-                "lg-instaview-gsxv90mcad",
-                "miele-kfn-4795-dd",
-            ],
+            3_usize,
             loc(
                 "Reading EU EPREL Refrigerator Labels: kWh/yr, dBA, and Net Liters",
                 "Memahami Label Kulkas EU EPREL: kWh/thn, dBA, dan Liter Bersih",
@@ -352,17 +458,16 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
         ),
     ];
 
-    for (slug, blog_cat_slug, related_cat_slug, related_cmp_slug, tags, product_slugs, title, excerpt, body) in
+    for (slug, blog_cat_slug, related_cat_slug, related_cmp_slug, tags, max_related_products, title, excerpt, body) in
         post_specs
     {
-        let mut related_product_ids = Vec::with_capacity(product_slugs.len());
-        for prod_slug in product_slugs {
-            let product = Product::query()
-                .filter(Product::slug.eq(prod_slug))
-                .first_or_fail()
-                .await?;
-            related_product_ids.push(product.id);
-        }
+        let related_product_ids: Vec<u64> = resolved_by_cmp
+            .get(related_cmp_slug)
+            .map(|ids| ids.iter().take(max_related_products).copied().collect())
+            .unwrap_or_default();
+        let has_comparison = resolved_by_cmp.contains_key(related_cmp_slug);
+        let related_comparison_slug = has_comparison.then(|| related_cmp_slug.to_owned());
+        let related_category_slug = has_comparison.then(|| related_cat_slug.to_owned());
 
         upsert_post(
             admin.id,
@@ -376,9 +481,9 @@ pub async fn blog_and_featured() -> laravel::Result<()> {
                 status: Some(BlogStatus::Published),
                 published_at: None,
                 reading_time_min: Some(4),
-                related_category_slug: Some(related_cat_slug.to_owned()),
+                related_category_slug,
                 related_product_ids,
-                related_comparison_slug: Some(related_cmp_slug.to_owned()),
+                related_comparison_slug,
                 tag_slugs: Some(tags.into_iter().map(str::to_owned).collect()),
             },
         )

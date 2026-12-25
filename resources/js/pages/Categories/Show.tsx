@@ -2,6 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowRightIcon,
     CheckIcon,
+    ChevronDownIcon,
     ChevronLeftIcon,
     ChevronRightIcon,
     EyeIcon,
@@ -9,7 +10,7 @@ import {
     SlidersHorizontalIcon,
     XIcon,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CategoryDrawing } from '@/components/illustrations/CategoryDrawing';
 import { MotionSection } from '@/components/motion/motion-section';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +21,7 @@ import { ProductImage } from '@/components/ui/product-image';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { PublicLayout } from '@/layouts/PublicLayout';
+import { editorialCoverCategory } from '@/lib/blog';
 import { MAX_COMPARE_ITEMS, useCompareTray } from '@/lib/compare-tray';
 import { formatPrice, formatScore } from '@/lib/currency';
 import { getMessages, localePath } from '@/lib/i18n';
@@ -29,6 +31,30 @@ import type { Brand, CategoryShowPageProps, FilterDefinition, ProductSummary } f
 const SORT_VALUES = ['newest', 'score_desc', 'price_asc', 'price_desc', 'completeness_desc', 'name_asc'] as const;
 
 type SortValue = (typeof SORT_VALUES)[number];
+
+const INITIAL_VISIBLE_BRANDS = 10;
+const INITIAL_VISIBLE_OPTIONS = 8;
+const OPTION_SEARCH_THRESHOLD = 16;
+const DEFAULT_EXPANDED_FACETS = 3;
+
+function isFacetEmpty(facet: FilterDefinition): boolean {
+    const isNumeric = facet.dataType === 'number' || facet.dataType === 'integer';
+    if (isNumeric) {
+        return facet.minValue === null && facet.maxValue === null;
+    }
+    if (facet.dataType === 'boolean') {
+        return facet.options.length === 0;
+    }
+    return facet.options.length === 0;
+}
+
+function isFacetActive(facet: FilterDefinition, draftFilters: Record<string, string>): boolean {
+    const isNumeric = facet.dataType === 'number' || facet.dataType === 'integer';
+    if (isNumeric) {
+        return Boolean(draftFilters[`filter[${facet.key}_min]`] || draftFilters[`filter[${facet.key}_max]`]);
+    }
+    return Boolean(draftFilters[`filter[${facet.key}]`]);
+}
 
 function FilterSidebarContent({
     brands,
@@ -50,158 +76,339 @@ function FilterSidebarContent({
     locale: CategoryShowPageProps['locale'];
 }) {
     const t = getMessages(locale);
-    const selectedBrands = (draftFilters.brand ?? '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+    const [brandsOpen, setBrandsOpen] = useState(true);
+    const [brandQuery, setBrandQuery] = useState('');
+    const [showAllBrands, setShowAllBrands] = useState(false);
+    const [openFacets, setOpenFacets] = useState<Record<string, boolean>>({});
+    const [optionQueries, setOptionQueries] = useState<Record<string, string>>({});
+    const [expandedOptions, setExpandedOptions] = useState<Record<string, boolean>>({});
+
+    const selectedBrands = useMemo(
+        () =>
+            (draftFilters.brand ?? '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
+        [draftFilters.brand],
+    );
+
+    const visibleBrands = useMemo(() => {
+        const needle = brandQuery.trim().toLowerCase();
+        const selectedSet = new Set(selectedBrands);
+        const filtered = needle
+            ? brands.filter(
+                  (brand) => brand.name.toLowerCase().includes(needle) || brand.slug.toLowerCase().includes(needle),
+              )
+            : brands;
+        const pinned = filtered.filter((brand) => selectedSet.has(brand.slug));
+        const rest = filtered.filter((brand) => !selectedSet.has(brand.slug));
+        const ordered = [...pinned, ...rest];
+        if (!needle && !showAllBrands && ordered.length > INITIAL_VISIBLE_BRANDS) {
+            const limit = Math.max(INITIAL_VISIBLE_BRANDS, pinned.length);
+            return ordered.slice(0, limit);
+        }
+        return ordered;
+    }, [brands, brandQuery, selectedBrands, showAllBrands]);
+
+    const nonEmptyFacets = useMemo(
+        () => filterDefinitions.filter((facet) => !isFacetEmpty(facet)),
+        [filterDefinitions],
+    );
+
+    const toggleFacet = (key: string, currentlyOpen: boolean) => {
+        setOpenFacets((prev) => ({ ...prev, [key]: !currentlyOpen }));
+    };
+
+    const brandOverflowActive =
+        showAllBrands || (brandQuery.trim().length > 0 && visibleBrands.length > INITIAL_VISIBLE_BRANDS);
 
     return (
-        <div className="flex flex-col gap-5 text-start">
-            <div className="flex flex-col gap-1.5">
-                <label className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                    {t.common.search}
-                </label>
-                <Input
-                    value={draftFilters.q ?? ''}
-                    onChange={(event) => onUpdate('q', event.target.value)}
-                    placeholder={t.category.searchInCategory}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter') onApply();
-                    }}
-                    className="h-8 rounded-none bg-background font-mono text-xs"
-                />
-            </div>
-
-            {brands.length > 0 && (
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                    <span className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                        {t.category.brandsLabel}
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                        {brands.map((brand) => {
-                            const active = selectedBrands.includes(brand.slug);
-                            return (
-                                <button
-                                    key={brand.id}
-                                    type="button"
-                                    onClick={() => onToggleBrand(brand.slug)}
-                                    className={cn(
-                                        'inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 text-[11px] font-medium transition-colors',
-                                        active
-                                            ? 'border-primary bg-primary text-primary-foreground'
-                                            : 'border-border bg-background text-foreground hover:border-foreground',
-                                    )}
-                                >
-                                    <BrandBadge
-                                        name={brand.name}
-                                        logoUrl={brand.logoUrl}
-                                        size="xs"
-                                        showLabel
-                                        inverted={active}
-                                    />
-                                </button>
-                            );
-                        })}
+        <div className="flex min-h-0 flex-1 flex-col text-start">
+            <div className="flex-1 overflow-y-auto px-4 py-4">
+                <div className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-1.5">
+                        <label className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                            {t.common.search}
+                        </label>
+                        <Input
+                            value={draftFilters.q ?? ''}
+                            onChange={(event) => onUpdate('q', event.target.value)}
+                            placeholder={t.category.searchInCategory}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') onApply();
+                            }}
+                            className="h-8 rounded-none bg-background font-mono text-xs"
+                        />
                     </div>
-                </div>
-            )}
 
-            {filterDefinitions.map((facet) => {
-                const isNumeric = facet.dataType === 'number' || facet.dataType === 'integer';
-                const minKey = `filter[${facet.key}_min]`;
-                const maxKey = `filter[${facet.key}_max]`;
-                const exactKey = `filter[${facet.key}]`;
+                    {brands.length > 0 && (
+                        <div className="flex flex-col gap-2 border-t border-border pt-3.5">
+                            <button
+                                type="button"
+                                aria-expanded={brandsOpen}
+                                onClick={() => setBrandsOpen((prev) => !prev)}
+                                className="flex w-full cursor-pointer items-center justify-between gap-2 text-start"
+                            >
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                                    <span>
+                                        {t.category.brandsLabel} ({brands.length})
+                                    </span>
+                                    {selectedBrands.length > 0 && (
+                                        <span className="size-1.5 shrink-0 bg-primary" aria-hidden="true" />
+                                    )}
+                                </span>
+                                <ChevronDownIcon
+                                    className={cn(
+                                        'size-3.5 shrink-0 text-muted-foreground transition-transform',
+                                        !brandsOpen && '-rotate-90 rtl:rotate-90',
+                                    )}
+                                />
+                            </button>
 
-                return (
-                    <div key={facet.id} className="flex flex-col gap-2 border-t border-border pt-4">
-                        <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-foreground" title={facet.tooltip || undefined}>
-                                {facet.label}
-                            </span>
-                            {facet.unit && (
-                                <span className="font-mono text-[10px] text-muted-foreground">{facet.unit}</span>
+                            {brandsOpen && (
+                                <div className="flex flex-col gap-2">
+                                    {brands.length > INITIAL_VISIBLE_BRANDS && (
+                                        <Input
+                                            value={brandQuery}
+                                            onChange={(event) => setBrandQuery(event.target.value)}
+                                            placeholder={t.category.filterBrandsPlaceholder}
+                                            className="h-7 rounded-none bg-background font-mono text-[11px]"
+                                        />
+                                    )}
+
+                                    <div
+                                        className={cn(
+                                            'flex flex-wrap gap-1.5',
+                                            brandOverflowActive && 'max-h-52 overflow-y-auto pe-1',
+                                        )}
+                                    >
+                                        {visibleBrands.map((brand) => {
+                                            const active = selectedBrands.includes(brand.slug);
+                                            return (
+                                                <button
+                                                    key={brand.id}
+                                                    type="button"
+                                                    onClick={() => onToggleBrand(brand.slug)}
+                                                    className={cn(
+                                                        'inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 text-[11px] font-medium transition-colors',
+                                                        active
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'border-border bg-background text-foreground hover:border-foreground',
+                                                    )}
+                                                >
+                                                    <BrandBadge
+                                                        name={brand.name}
+                                                        logoUrl={brand.logoUrl}
+                                                        size="xs"
+                                                        showLabel
+                                                        inverted={active}
+                                                    />
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    {brandQuery.trim().length === 0 && brands.length > INITIAL_VISIBLE_BRANDS && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAllBrands((prev) => !prev)}
+                                            className="w-fit cursor-pointer font-mono text-[10px] font-medium text-primary hover:underline"
+                                        >
+                                            {showAllBrands
+                                                ? t.category.showFewer
+                                                : `+ ${t.category.showAll} (${brands.length})`}
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </div>
+                    )}
 
-                        {isNumeric && (
-                            <div className="grid grid-cols-2 gap-1.5">
-                                <Input
-                                    type="number"
-                                    step={facet.dataType === 'integer' ? '1' : 'any'}
-                                    value={draftFilters[minKey] ?? ''}
-                                    onChange={(event) => onUpdate(minKey, event.target.value)}
-                                    placeholder={
-                                        facet.minValue !== null ? `${t.common.min} ${facet.minValue}` : t.common.min
-                                    }
-                                    className="h-8 rounded-none bg-background font-mono text-xs tabular-nums"
-                                />
-                                <Input
-                                    type="number"
-                                    step={facet.dataType === 'integer' ? '1' : 'any'}
-                                    value={draftFilters[maxKey] ?? ''}
-                                    onChange={(event) => onUpdate(maxKey, event.target.value)}
-                                    placeholder={
-                                        facet.maxValue !== null ? `${t.common.max} ${facet.maxValue}` : t.common.max
-                                    }
-                                    className="h-8 rounded-none bg-background font-mono text-xs tabular-nums"
-                                />
-                            </div>
-                        )}
+                    {nonEmptyFacets.map((facet, index) => {
+                        const isNumeric = facet.dataType === 'number' || facet.dataType === 'integer';
+                        const minKey = `filter[${facet.key}_min]`;
+                        const maxKey = `filter[${facet.key}_max]`;
+                        const exactKey = `filter[${facet.key}]`;
+                        const active = isFacetActive(facet, draftFilters);
+                        const defaultOpen = index < DEFAULT_EXPANDED_FACETS || active;
+                        const isOpen = openFacets[facet.key] ?? defaultOpen;
 
-                        {facet.dataType === 'boolean' && (
-                            <div className="grid grid-cols-3 gap-px border border-border bg-border">
-                                {[
-                                    { label: t.common.any, value: '' },
-                                    { label: t.common.yes, value: 'true' },
-                                    { label: t.common.no, value: 'false' },
-                                ].map((option) => {
-                                    const active = (draftFilters[exactKey] ?? '') === option.value;
-                                    return (
-                                        <button
-                                            key={option.value || 'any'}
-                                            type="button"
-                                            onClick={() => onUpdate(exactKey, option.value || null)}
-                                            className={cn(
-                                                'cursor-pointer py-1.5 font-mono text-[10px] uppercase transition-colors',
-                                                active
-                                                    ? 'bg-foreground text-background'
-                                                    : 'bg-background text-muted-foreground hover:text-foreground',
-                                            )}
+                        const activeOption = draftFilters[exactKey] ?? '';
+                        const optionQuery = (optionQueries[facet.key] ?? '').trim().toLowerCase();
+                        const showAllOpts = Boolean(expandedOptions[facet.key]);
+                        const filteredOptions = optionQuery
+                            ? facet.options.filter((opt) => opt.toLowerCase().includes(optionQuery))
+                            : facet.options;
+                        const pinnedOption =
+                            activeOption && filteredOptions.includes(activeOption) ? [activeOption] : [];
+                        const otherOptions = filteredOptions.filter((opt) => opt !== activeOption);
+                        const orderedOptions = [...pinnedOption, ...otherOptions];
+                        const visibleOptions =
+                            !optionQuery && !showAllOpts && orderedOptions.length > INITIAL_VISIBLE_OPTIONS
+                                ? orderedOptions.slice(0, Math.max(INITIAL_VISIBLE_OPTIONS, pinnedOption.length))
+                                : orderedOptions;
+                        const optionOverflowActive =
+                            showAllOpts || (optionQuery.length > 0 && visibleOptions.length > INITIAL_VISIBLE_OPTIONS);
+
+                        return (
+                            <div key={facet.id} className="flex flex-col gap-2 border-t border-border pt-3.5">
+                                <button
+                                    type="button"
+                                    aria-expanded={isOpen}
+                                    onClick={() => toggleFacet(facet.key, isOpen)}
+                                    className="flex w-full cursor-pointer items-center justify-between gap-2 text-start"
+                                >
+                                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                                        <span
+                                            className="truncate text-xs font-medium text-foreground"
+                                            title={facet.tooltip || undefined}
                                         >
-                                            {option.label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
+                                            {facet.label}
+                                        </span>
+                                        {facet.unit && (
+                                            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                                {facet.unit}
+                                            </span>
+                                        )}
+                                        {active && <span className="size-1.5 shrink-0 bg-primary" aria-hidden="true" />}
+                                    </span>
+                                    <ChevronDownIcon
+                                        className={cn(
+                                            'size-3.5 shrink-0 text-muted-foreground transition-transform',
+                                            !isOpen && '-rotate-90 rtl:rotate-90',
+                                        )}
+                                    />
+                                </button>
 
-                        {!isNumeric && facet.dataType !== 'boolean' && facet.options.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                                {facet.options.map((option) => {
-                                    const active = draftFilters[exactKey] === option;
-                                    return (
-                                        <button
-                                            key={option}
-                                            type="button"
-                                            onClick={() => onUpdate(exactKey, active ? null : option)}
-                                            className={cn(
-                                                'cursor-pointer border px-2 py-1 font-mono text-[10px] transition-colors',
-                                                active
-                                                    ? 'border-primary bg-primary text-primary-foreground'
-                                                    : 'border-border bg-background text-muted-foreground hover:border-foreground hover:text-foreground',
-                                            )}
-                                        >
-                                            {option}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-                );
-            })}
+                                {isOpen && (
+                                    <div className="flex flex-col gap-2">
+                                        {isNumeric && (
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <Input
+                                                    type="number"
+                                                    step={facet.dataType === 'integer' ? '1' : 'any'}
+                                                    value={draftFilters[minKey] ?? ''}
+                                                    onChange={(event) => onUpdate(minKey, event.target.value)}
+                                                    placeholder={
+                                                        facet.minValue !== null
+                                                            ? `${t.common.min} ${facet.minValue}`
+                                                            : t.common.min
+                                                    }
+                                                    className="h-8 rounded-none bg-background font-mono text-xs tabular-nums"
+                                                />
+                                                <Input
+                                                    type="number"
+                                                    step={facet.dataType === 'integer' ? '1' : 'any'}
+                                                    value={draftFilters[maxKey] ?? ''}
+                                                    onChange={(event) => onUpdate(maxKey, event.target.value)}
+                                                    placeholder={
+                                                        facet.maxValue !== null
+                                                            ? `${t.common.max} ${facet.maxValue}`
+                                                            : t.common.max
+                                                    }
+                                                    className="h-8 rounded-none bg-background font-mono text-xs tabular-nums"
+                                                />
+                                            </div>
+                                        )}
 
-            <div className="grid grid-cols-2 gap-2 border-t border-border pt-4">
+                                        {facet.dataType === 'boolean' && (
+                                            <div className="grid grid-cols-3 gap-px border border-border bg-border">
+                                                {[
+                                                    { label: t.common.any, value: '' },
+                                                    { label: t.common.yes, value: 'true' },
+                                                    { label: t.common.no, value: 'false' },
+                                                ].map((option) => {
+                                                    const isSelected = (draftFilters[exactKey] ?? '') === option.value;
+                                                    return (
+                                                        <button
+                                                            key={option.value || 'any'}
+                                                            type="button"
+                                                            onClick={() => onUpdate(exactKey, option.value || null)}
+                                                            className={cn(
+                                                                'cursor-pointer py-1.5 font-mono text-[10px] uppercase transition-colors',
+                                                                isSelected
+                                                                    ? 'bg-foreground text-background'
+                                                                    : 'bg-background text-muted-foreground hover:text-foreground',
+                                                            )}
+                                                        >
+                                                            {option.label}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+
+                                        {!isNumeric && facet.dataType !== 'boolean' && facet.options.length > 0 && (
+                                            <>
+                                                {facet.options.length > OPTION_SEARCH_THRESHOLD && (
+                                                    <Input
+                                                        value={optionQueries[facet.key] ?? ''}
+                                                        onChange={(event) =>
+                                                            setOptionQueries((prev) => ({
+                                                                ...prev,
+                                                                [facet.key]: event.target.value,
+                                                            }))
+                                                        }
+                                                        placeholder={t.category.filterOptionsPlaceholder}
+                                                        className="h-7 rounded-none bg-background font-mono text-[11px]"
+                                                    />
+                                                )}
+
+                                                <div
+                                                    className={cn(
+                                                        'flex flex-wrap gap-1.5',
+                                                        optionOverflowActive && 'max-h-44 overflow-y-auto pe-1',
+                                                    )}
+                                                >
+                                                    {visibleOptions.map((option) => {
+                                                        const isSelected = activeOption === option;
+                                                        return (
+                                                            <button
+                                                                key={option}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    onUpdate(exactKey, isSelected ? null : option)
+                                                                }
+                                                                className={cn(
+                                                                    'cursor-pointer border px-2 py-1 font-mono text-[10px] transition-colors',
+                                                                    isSelected
+                                                                        ? 'border-primary bg-primary text-primary-foreground'
+                                                                        : 'border-border bg-background text-muted-foreground hover:border-foreground hover:text-foreground',
+                                                                )}
+                                                            >
+                                                                {option}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                {!optionQuery && facet.options.length > INITIAL_VISIBLE_OPTIONS && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setExpandedOptions((prev) => ({
+                                                                ...prev,
+                                                                [facet.key]: !prev[facet.key],
+                                                            }))
+                                                        }
+                                                        className="w-fit cursor-pointer font-mono text-[10px] font-medium text-primary hover:underline"
+                                                    >
+                                                        {showAllOpts
+                                                            ? t.category.showFewer
+                                                            : `+ ${t.category.showAll} (${facet.options.length})`}
+                                                    </button>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border bg-card px-4 py-3">
                 <Button type="button" variant="outline" size="sm" className="rounded-none" onClick={onReset}>
                     {t.common.reset}
                 </Button>
@@ -459,8 +666,8 @@ export default function CategoryShow({
                 </MotionSection>
             ) : (
                 <section className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-start">
-                    <aside className="hidden w-64 shrink-0 border border-border bg-card p-4 lg:sticky lg:top-20 lg:block">
-                        <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+                    <aside className="hidden w-64 shrink-0 border border-border bg-card lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100vh-6rem)] lg:flex-col">
+                        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 pt-4 pb-3">
                             <h2 className="font-mono text-[11px] font-semibold tracking-[0.14em] text-foreground uppercase">
                                 {t.category.filtersTitle}
                             </h2>
@@ -506,9 +713,9 @@ export default function CategoryShow({
                                     </SheetTrigger>
                                     <SheetContent
                                         side={dir === 'rtl' ? 'right' : 'left'}
-                                        className="w-80 overflow-y-auto rounded-none border-border bg-card p-4 shadow-none"
+                                        className="flex w-80 flex-col gap-0 rounded-none border-border bg-card p-0 shadow-none"
                                     >
-                                        <SheetHeader className="mb-4 border-b border-border p-0 pb-3 text-start">
+                                        <SheetHeader className="shrink-0 border-b border-border px-4 pt-4 pb-3 text-start">
                                             <SheetTitle className="font-mono text-xs tracking-[0.14em] uppercase">
                                                 {t.category.filtersTitle}
                                             </SheetTitle>
@@ -811,7 +1018,7 @@ export default function CategoryShow({
                                 <ProductImage
                                     src={post.coverImageUrl}
                                     alt={post.title}
-                                    categorySlug="article"
+                                    categorySlug={editorialCoverCategory(post.tags, category.slug)}
                                     className="aspect-[16/9] w-full border-b border-border"
                                 />
                                 <div className="flex flex-1 flex-col gap-2 p-4">
