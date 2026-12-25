@@ -1,4 +1,24 @@
-import { InfoIcon } from 'lucide-react';
+import {
+    BatteryChargingIcon,
+    BoxIcon,
+    CameraIcon,
+    CircuitBoardIcon,
+    CpuIcon,
+    Gamepad2Icon,
+    GaugeIcon,
+    InfoIcon,
+    ListIcon,
+    MemoryStickIcon,
+    MonitorIcon,
+    RadioIcon,
+    RefrigeratorIcon,
+    SlidersHorizontalIcon,
+    SnowflakeIcon,
+    TvIcon,
+    Volume2Icon,
+    WifiIcon,
+    ZapIcon,
+} from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { getMessages } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -7,6 +27,31 @@ import type { Locale, SpecDefinitionRow, SpecGroupRow } from '@/types/picapare';
 export interface SpecTableProps {
     locale: Locale;
     specGroups: SpecGroupRow[];
+}
+
+const GROUP_ICONS = new Map([
+    ['display', MonitorIcon],
+    ['performance', GaugeIcon],
+    ['camera', CameraIcon],
+    ['battery', BatteryChargingIcon],
+    ['build', BoxIcon],
+    ['connectivity', WifiIcon],
+    ['sensors_misc', RadioIcon],
+    ['architecture', CircuitBoardIcon],
+    ['compute', CpuIcon],
+    ['memory', MemoryStickIcon],
+    ['efficiency', ZapIcon],
+    ['picture', TvIcon],
+    ['gaming', Gamepad2Icon],
+    ['audio', Volume2Icon],
+    ['capacity', RefrigeratorIcon],
+    ['cooling', SnowflakeIcon],
+    ['features', SlidersHorizontalIcon],
+]);
+
+function SpecGroupIcon({ slug }: { slug: string }) {
+    const Icon = GROUP_ICONS.get(slug) ?? ListIcon;
+    return <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />;
 }
 
 type ProvenanceKey = 'official' | 'lab_tested' | 'benchmark' | 'estimated';
@@ -86,7 +131,8 @@ export function SpecTable({ locale, specGroups }: SpecTableProps) {
                     {specGroups.map((group) => (
                         <div key={group.id} className="border border-border bg-card">
                             <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/60 px-4 py-2.5">
-                                <h3 className="font-mono text-xs font-semibold tracking-[0.12em] text-foreground uppercase">
+                                <h3 className="flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.12em] text-foreground uppercase">
+                                    <SpecGroupIcon slug={group.slug} />
                                     {group.name}
                                 </h3>
                                 <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
