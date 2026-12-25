@@ -14,6 +14,7 @@ import json
 import re
 import sys
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,13 @@ PHONES_URL = "https://raw.githubusercontent.com/cigarplug/scrape-gsma/master/gsm
 PHONES_GSMARENA_FULL_URL = "https://raw.githubusercontent.com/AlbertHunduza/Smartphone-Project/main/GSMArena.csv"
 PHONES_SMARTPRIX_URL = (
     "https://huggingface.co/datasets/talhaa22/abhijitdahatonde_real-world-smartphones-dataset/resolve/main/smartphones.csv"
+)
+INNO_PHONES_URL = "https://huggingface.co/datasets/innoreviews/innoreviews-open-device-data/resolve/main/ranking-phones.csv"
+INNO_BATTERIES_URL = (
+    "https://huggingface.co/datasets/innoreviews/innoreviews-open-device-data/resolve/main/phone-batteries.csv"
+)
+INNO_LAPTOPS_URL = (
+    "https://huggingface.co/datasets/innoreviews/innoreviews-open-device-data/resolve/main/ranking-laptops.csv"
 )
 ENERGYSTAR_FRIDGES_URL = "https://data.energystar.gov/resource/p5st-her9.json"
 ENERGYSTAR_TVS_URL = "https://data.energystar.gov/resource/pd96-rr3d.json"
@@ -1456,6 +1464,682 @@ def build_smartphones_smartprix(limit: int, include_prelaunch: bool = True) -> l
     return payloads[:limit] if limit > 0 else payloads
 
 
+def _norm_phone_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def _parse_iso_date(text: str | None) -> str | None:
+    if not text:
+        return None
+    s = str(text).strip()
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})", s)
+    if m:
+        return m.group(1)
+    cleaned = re.sub(r"(\d+)(st|nd|rd|th)", r"\1", s, flags=re.I)
+    for fmt in ("%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y", "%Y, %B %d", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(cleaned, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_year(text: str | None) -> int | None:
+    if not text:
+        return None
+    m = re.search(r"\b(19\d\d|20\d\d)\b", text)
+    return int(m.group(1)) if m else None
+
+
+def _parse_bool(text: str | None) -> bool | None:
+    if text is None:
+        return None
+    s = str(text).strip().lower()
+    if s in ("1", "true", "yes", "y", "supported", "5g"):
+        return True
+    if s in ("0", "false", "no", "n", "unsupported", "4g"):
+        return False
+    return None
+
+
+def _fetch_innoreviews_index() -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    phones_rows = list(csv.DictReader(io.StringIO(fetch_text(INNO_PHONES_URL, timeout=45))))
+    battery_rows = list(csv.DictReader(io.StringIO(fetch_text(INNO_BATTERIES_URL, timeout=45))))
+
+    phones_by_key: dict[str, dict[str, str]] = {}
+    for row in phones_rows:
+        name = clean_text(row.get("name"))
+        if not name:
+            continue
+        phones_by_key[_norm_phone_key(name)] = row
+
+    batteries_by_key: dict[str, dict[str, str]] = {}
+    for row in battery_rows:
+        name = clean_text(row.get("name"))
+        if not name:
+            continue
+        batteries_by_key[_norm_phone_key(name)] = row
+
+    return phones_by_key, batteries_by_key
+
+
+def build_smartphones_innoreviews(limit: int, min_year: int = 0) -> list[dict[str, Any]]:
+    phones_by_key, batteries_by_key = _fetch_innoreviews_index()
+    all_keys = list(phones_by_key.keys()) + [k for k in batteries_by_key.keys() if k not in phones_by_key]
+
+    payloads: list[dict[str, Any]] = []
+    for key in all_keys:
+        pr = phones_by_key.get(key) or {}
+        br = batteries_by_key.get(key) or {}
+
+        name = clean_text(pr.get("name") or br.get("name"))
+        brand_name = clean_text(pr.get("brand") or br.get("brand")) or (name.split()[0] if name else "Unknown")
+        if not name:
+            continue
+
+        release_date = _parse_iso_date(pr.get("release_date") or br.get("release_date"))
+        year = _parse_year(release_date or br.get("launch_year"))
+        if min_year and (year is None or year < min_year):
+            continue
+
+        brand_slug = slugify(brand_name)
+        model_code = slugify(name)
+        specs: dict[str, Any] = {}
+        prov: dict[str, Any] = {}
+
+        if release_date:
+            specs["announced_date"] = release_date
+            prov["announced_date"] = "official"
+            specs["release_status"] = "Released"
+            prov["release_status"] = "official"
+
+        battery_mah = first_int(br.get("battery_mah"))
+        if battery_mah and 500 <= battery_mah <= 20000:
+            specs["battery_mah"] = battery_mah
+            prov["battery_mah"] = "official"
+
+        charging_w = first_int(br.get("wired_charging_w"))
+        if charging_w and 1 <= charging_w <= 500:
+            specs["wired_charging_w"] = charging_w
+            prov["wired_charging_w"] = "official"
+
+        weight_g = first_int(br.get("weight_g"))
+        if weight_g and 40 <= weight_g <= 1000:
+            specs["weight_g"] = weight_g
+            prov["weight_g"] = "official"
+
+        thickness_mm = first_float(br.get("thickness_mm"))
+        if thickness_mm and 2.0 <= thickness_mm <= 30.0:
+            specs["thickness_mm"] = round(thickness_mm, 2)
+            prov["thickness_mm"] = "official"
+
+        prov["_dataset"] = {
+            "source": "innoreviews/innoreviews-open-device-data",
+            "dataset_url": INNO_PHONES_URL if pr else INNO_BATTERIES_URL,
+            "source_url": pr.get("url") or br.get("url") or None,
+            "release_date": release_date,
+            "inno_score": first_float(pr.get("inno_score")),
+            "score_performance": first_float(pr.get("score_performance")),
+            "score_display": first_float(pr.get("score_display")),
+            "score_camera": first_float(pr.get("score_camera")),
+            "score_battery": first_float(pr.get("score_battery")),
+            "score_features": first_float(pr.get("score_features")),
+        }
+
+        price_usd = first_float(pr.get("launch_price_usd"))
+        usd_cents = round(price_usd * 100) if price_usd and price_usd > 0 else 0
+        variants: list[dict[str, Any]] = []
+        if usd_cents > 0:
+            variants.append(
+                {
+                    "slug": "default",
+                    "label": "Standard",
+                    "is_default": True,
+                    "base_price_usd_cents": usd_cents,
+                    "spec_overrides": {},
+                    "regional_prices": [],
+                }
+            )
+
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"innoreviews-phone:{model_code}",
+                "brand_slug": brand_slug,
+                "brand_name": brand_name,
+                "model_code": model_code,
+                "category_slug": "smartphones",
+                "name": name,
+                "summary": {
+                    "en": f"{name} ({release_date or year or 'unknown'}) imported from InnoReviews open device data."
+                },
+                "release_date": release_date,
+                "specs": specs,
+                "provenance": prov,
+                "variants": variants,
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+
+    payloads.sort(key=lambda p: (p.get("release_date") or "", p["name"]), reverse=True)
+    disambiguate_names(payloads)
+    return payloads[:limit] if limit > 0 else payloads
+
+
+def _pick(row_lc: dict[str, str], *aliases: str) -> str | None:
+    for alias in aliases:
+        val = row_lc.get(alias.lower())
+        if val is not None and str(val).strip() != "":
+            return str(val).strip()
+    return None
+
+
+def _normalize_os_enum(text: str | None) -> str | None:
+    if not text:
+        return None
+    s = text.lower()
+    if "ios" in s or "iphone" in s:
+        return "ios"
+    if "harmony" in s:
+        return "harmonyos"
+    if "android" in s:
+        return "android"
+    return "other"
+
+
+def _normalize_panel_enum(text: str | None) -> str | None:
+    if not text:
+        return None
+    s = text.lower()
+    if "ltpo" in s:
+        return "ltpo_oled"
+    if "amoled" in s:
+        return "amoled"
+    if "oled" in s:
+        return "oled"
+    if "ips" in s:
+        return "ips_lcd"
+    if "lcd" in s:
+        return "lcd"
+    return None
+
+
+def build_smartphones_kaggle(
+    csv_path: str, limit: int, min_year: int = 0, merge_innoreviews: bool = True
+) -> list[dict[str, Any]]:
+    path = Path(csv_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Kaggle CSV not found: {path}")
+
+    inno_phones: dict[str, dict[str, str]] = {}
+    inno_batteries: dict[str, dict[str, str]] = {}
+    if merge_innoreviews:
+        try:
+            inno_phones, inno_batteries = _fetch_innoreviews_index()
+        except Exception as exc:
+            print(f"Warning: could not fetch InnoReviews for enrichment ({exc}); continuing CSV-only.", file=sys.stderr)
+
+    with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+
+    payloads: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for raw_row in rows:
+        row = {k.strip().lower(): (v or "").strip() for k, v in raw_row.items() if k}
+
+        brand_name = clean_text(_pick(row, "brand", "brand_name", "company name", "company", "oem", "manufacturer"))
+        raw_model = clean_text(_pick(row, "model", "model name", "model_name", "name", "phone_name", "device"))
+        if not raw_model:
+            continue
+        if not brand_name:
+            brand_name = raw_model.split()[0]
+
+        name = raw_model if raw_model.lower().startswith(brand_name.lower()) else f"{brand_name} {raw_model}"
+        norm_key = _norm_phone_key(name)
+        inno_p = inno_phones.get(norm_key) or {}
+        inno_b = inno_batteries.get(norm_key) or {}
+
+        release_date = _parse_iso_date(
+            _pick(row, "release_date", "released", "launch_date", "announced_date")
+            or inno_p.get("release_date")
+            or inno_b.get("release_date")
+        )
+        year = _parse_year(
+            release_date
+            or _pick(row, "release_year", "release year", "launched year", "year", "launch_year")
+            or inno_b.get("launch_year")
+        )
+        if min_year and (year is None or year < min_year):
+            continue
+
+        brand_slug = slugify(brand_name)
+        model_code = slugify(name)
+        dedup_key = f"{brand_slug}:{model_code}"
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
+        specs: dict[str, Any] = {}
+        prov: dict[str, Any] = {}
+
+        def set_spec(key: str, val: Any, source: str = "official") -> None:
+            if val is not None and val != "":
+                specs[key] = val
+                prov[key] = source
+
+        screen_raw = _pick(row, "screen_size_in", "screen_size", "display_size_in", "display_size", "screen size", "display size")
+        set_spec("display_size_in", first_float(screen_raw))
+        set_spec("panel_type", _normalize_panel_enum(_pick(row, "panel_type", "display_type", "screen_type")))
+        set_spec("refresh_rate_hz", first_int(_pick(row, "refresh_rate_hz", "refresh_rate", "screen_refresh_rate")))
+        set_spec("peak_brightness_nits", first_int(_pick(row, "peak_brightness_nits", "brightness")))
+        set_spec("ppi_density", first_int(_pick(row, "ppi_density", "pixel_density")))
+        set_spec("display_protection", _pick(row, "display_protection", "screen_protection"))
+
+        res_val = _pick(row, "display_resolution")
+        if not res_val and screen_raw:
+            m_res = re.search(r"(\d{3,4}\s*x\s*\d{3,4})", screen_raw, re.I)
+            if m_res:
+                res_val = m_res.group(1).replace(" ", "").lower()
+        set_spec("display_resolution", res_val)
+
+        set_spec("chipset", _pick(row, "chipset", "processor_name", "processor", "soc", "processor_brand"))
+        set_spec("cpu_details", _pick(row, "cpu_details", "cpu"))
+        set_spec("gpu_model", _pick(row, "gpu_model", "gpu"))
+        set_spec("process_nm", first_float(_pick(row, "process_nm", "fabrication")))
+        set_spec("storage_type", _pick(row, "storage_type"))
+
+        ram_gb = first_int(_pick(row, "ram_gb", "ram", "ram (gb)", "memory_ram"))
+        if ram_gb and 1 <= ram_gb <= 64:
+            set_spec("ram_gb", ram_gb)
+
+        storage_raw = _pick(row, "storage_gb", "internal_storage", "memory", "storage", "rom", "rom_gb")
+        storage_gb = first_int(storage_raw)
+        if storage_gb and storage_raw and "tb" in storage_raw.lower():
+            storage_gb *= 1024
+        if storage_gb and 4 <= storage_gb <= 4096:
+            set_spec("storage_gb", storage_gb)
+
+        os_base = _pick(row, "os", "operating_system", "os_detail")
+        ui = _pick(row, "user_interface")
+        os_detail = f"{os_base}, {ui}" if os_base and ui and ui.lower() not in os_base.lower() else os_base
+        set_spec("os_detail", os_detail)
+        set_spec("os", _normalize_os_enum(os_detail))
+
+        main_mp = first_int(
+            _pick(
+                row,
+                "rear_camera_mp",
+                "main_camera_mp",
+                "primary_camera_resolution",
+                "primary_camera_rear",
+                "rear_camera",
+                "back camera",
+                "camera_rear",
+            )
+        )
+        if main_mp and 1 <= main_mp <= 500:
+            set_spec("main_camera_mp", main_mp)
+        set_spec("rear_camera_details", _pick(row, "rear_camera_details", "primary_camera_resolution", "rear_camera"))
+        set_spec("rear_video", _pick(row, "rear_video", "video", "primary_camera_video_recording"))
+
+        selfie_mp = first_int(
+            _pick(
+                row,
+                "front_camera_mp",
+                "selfie_camera_mp",
+                "selfie_camera_resolution",
+                "primary_camera_front",
+                "front_camera",
+                "front camera",
+                "camera_front",
+            )
+        )
+        if selfie_mp and 1 <= selfie_mp <= 200:
+            set_spec("selfie_camera_mp", selfie_mp)
+
+        battery_raw = _pick(row, "battery_mah", "battery_capacity(mah)", "battery_capacity", "battery", "battery capacity")
+        battery_mah = first_int(battery_raw or inno_b.get("battery_mah"))
+        if battery_mah and 500 <= battery_mah <= 20000:
+            set_spec("battery_mah", battery_mah)
+        set_spec("battery_type", _pick(row, "battery_type"))
+
+        charging_raw = _pick(row, "fast_charging_w", "fast_charging(w)", "wired_charging_w", "quick_charging", "charging_w", "fast_charging", "charging")
+        charging_w = first_int(charging_raw or inno_b.get("wired_charging_w"))
+        if charging_w and 1 <= charging_w <= 500:
+            set_spec("wired_charging_w", charging_w)
+        if charging_raw and len(charging_raw) > 5:
+            set_spec("charging_details", charging_raw)
+
+        wireless_w = first_int(_pick(row, "wireless_charging_w", "wireless_charging"))
+        if wireless_w and 1 <= wireless_w <= 200:
+            set_spec("wireless_charging_w", wireless_w)
+
+        weight_g = first_int(_pick(row, "weight_g", "weight", "mobile weight") or inno_b.get("weight_g"))
+        if weight_g and 40 <= weight_g <= 1000:
+            set_spec("weight_g", weight_g)
+
+        thickness_mm = first_float(_pick(row, "thickness_mm", "thickness") or inno_b.get("thickness_mm"))
+        if thickness_mm and 2.0 <= thickness_mm <= 30.0:
+            set_spec("thickness_mm", round(thickness_mm, 2))
+
+        ip_raw = _pick(row, "ip_rating")
+        if ip_raw:
+            m_ip = re.search(r"(IP\d{2})", ip_raw.upper())
+            if m_ip:
+                set_spec("ip_rating", m_ip.group(1).lower())
+
+        net_raw = _pick(row, "network", "speed")
+        has_5g = _parse_bool(_pick(row, "5g_support", "5g", "has_5g", "has_5g", "5g_or_not", "supports_5g"))
+        if has_5g is None and net_raw:
+            has_5g = "5g" in net_raw.lower()
+        set_spec("has_5g", has_5g)
+        set_spec("network_technology", net_raw)
+        set_spec("nfc", _parse_bool(_pick(row, "nfc", "has_nfc")))
+        set_spec("wlan", _pick(row, "wlan"))
+        set_spec("bluetooth", _pick(row, "bluetooth"))
+        set_spec("usb", _pick(row, "usb_type_c", "usb"))
+        set_spec("colors", _pick(row, "colors"))
+        set_spec("sensors", _pick(row, "sensors", "features"))
+        set_spec("loudspeaker", _pick(row, "loudspeaker"))
+
+        audio_raw = _pick(row, "audio_jack")
+        if audio_raw:
+            if "3.5" in audio_raw or audio_raw.lower() == "yes":
+                set_spec("audio_jack", True)
+            elif "usb" in audio_raw.lower() or audio_raw.lower() == "no":
+                set_spec("audio_jack", False)
+
+        if release_date:
+            set_spec("announced_date", release_date)
+            set_spec("release_status", "Released")
+        elif year:
+            set_spec("announced_date", str(year))
+
+        prov["_dataset"] = {
+            "source": "kaggle_csv+innoreviews" if (inno_p or inno_b) else "kaggle_csv",
+            "csv_file": path.name,
+            "release_date": release_date,
+            "inno_score": first_float(inno_p.get("inno_score")),
+            "score_performance": first_float(inno_p.get("score_performance")),
+            "score_display": first_float(inno_p.get("score_display")),
+            "score_camera": first_float(inno_p.get("score_camera")),
+            "score_battery": first_float(inno_p.get("score_battery")),
+            "score_features": first_float(inno_p.get("score_features")),
+        }
+
+        price_usd_text = _pick(row, "price_usd", "launched price (usa)", "launch_price_usd", "price (usd)")
+        if not price_usd_text:
+            price_usd_text = inno_p.get("launch_price_usd")
+        usd_cents = parse_price_usd_cents(price_usd_text)
+        variants: list[dict[str, Any]] = []
+        if usd_cents > 0:
+            variants.append(
+                {
+                    "slug": "default",
+                    "label": "Standard",
+                    "is_default": True,
+                    "base_price_usd_cents": usd_cents,
+                    "spec_overrides": {},
+                    "regional_prices": [],
+                }
+            )
+
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"kaggle-phone:{model_code}",
+                "brand_slug": brand_slug,
+                "brand_name": brand_name,
+                "model_code": model_code,
+                "category_slug": "smartphones",
+                "name": name,
+                "summary": {
+                    "en": f"{name} ({release_date or year or 'unknown'}) imported from local Kaggle CSV dataset."
+                },
+                "release_date": release_date,
+                "specs": specs,
+                "provenance": prov,
+                "variants": variants,
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+
+    payloads.sort(key=lambda p: (p.get("release_date") or "", p["name"]), reverse=True)
+    disambiguate_names(payloads)
+    return payloads[:limit] if limit > 0 else payloads
+
+
+def _fetch_innoreviews_laptops_index() -> dict[str, dict[str, str]]:
+    rows = list(csv.DictReader(io.StringIO(fetch_text(INNO_LAPTOPS_URL, timeout=45))))
+    by_key: dict[str, dict[str, str]] = {}
+    for row in rows:
+        name = clean_text(row.get("name"))
+        if name:
+            by_key[_norm_phone_key(name)] = row
+    return by_key
+
+
+def _normalize_laptop_os(text: str | None) -> str | None:
+    if not text:
+        return None
+    s = text.lower()
+    if "mac" in s or "osx" in s:
+        return "macos"
+    if "chrome" in s:
+        return "chromeos"
+    if "linux" in s or "ubuntu" in s:
+        return "linux"
+    if "win" in s:
+        return "windows"
+    return "other"
+
+
+def build_laptops_innoreviews(limit: int, min_year: int = 0) -> list[dict[str, Any]]:
+    by_key = _fetch_innoreviews_laptops_index()
+    payloads: list[dict[str, Any]] = []
+    for row in by_key.values():
+        name = clean_text(row.get("name"))
+        brand_name = clean_text(row.get("brand")) or (name.split()[0] if name else "Unknown")
+        if not name:
+            continue
+        release_date = _parse_iso_date(row.get("release_date"))
+        year = _parse_year(release_date)
+        if min_year and (year is None or year < min_year):
+            continue
+
+        brand_slug = slugify(brand_name)
+        model_code = slugify(name)
+        specs: dict[str, Any] = {}
+        prov: dict[str, Any] = {
+            "_dataset": {
+                "source": "innoreviews/innoreviews-open-device-data",
+                "dataset_url": INNO_LAPTOPS_URL,
+                "source_url": row.get("url") or None,
+                "release_date": release_date,
+                "inno_score": first_float(row.get("inno_score")),
+                "score_performance": first_float(row.get("score_performance")),
+                "score_graphics": first_float(row.get("score_graphics")),
+                "score_display": first_float(row.get("score_display")),
+                "score_battery": first_float(row.get("score_battery")),
+                "score_portability": first_float(row.get("score_portability")),
+            }
+        }
+        price_usd = first_float(row.get("launch_price_usd"))
+        usd_cents = round(price_usd * 100) if price_usd and price_usd > 0 else 0
+        variants = (
+            [
+                {
+                    "slug": "default",
+                    "label": "Standard",
+                    "is_default": True,
+                    "base_price_usd_cents": usd_cents,
+                    "spec_overrides": {},
+                    "regional_prices": [],
+                }
+            ]
+            if usd_cents > 0
+            else []
+        )
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"innoreviews-laptop:{model_code}",
+                "brand_slug": brand_slug,
+                "brand_name": brand_name,
+                "model_code": model_code,
+                "category_slug": "laptops",
+                "name": name,
+                "summary": {
+                    "en": f"{name} ({release_date or year or 'unknown'}) imported from InnoReviews open device data."
+                },
+                "release_date": release_date,
+                "specs": specs,
+                "provenance": prov,
+                "variants": variants,
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+    payloads.sort(key=lambda p: (p.get("release_date") or "", p["name"]), reverse=True)
+    disambiguate_names(payloads)
+    return payloads[:limit] if limit > 0 else payloads
+
+
+def build_laptops_kaggle(csv_path: str, limit: int, merge_innoreviews: bool = True) -> list[dict[str, Any]]:
+    path = Path(csv_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Kaggle laptop CSV not found: {path}")
+
+    inno_by_key: dict[str, dict[str, str]] = {}
+    if merge_innoreviews:
+        try:
+            inno_by_key = _fetch_innoreviews_laptops_index()
+        except Exception as exc:
+            print(f"Warning: could not fetch InnoReviews laptops ({exc}); continuing CSV-only.", file=sys.stderr)
+
+    with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+
+    payloads: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for raw_row in rows:
+        row = {k.strip().lower(): (v or "").strip() for k, v in raw_row.items() if k}
+        brand_name = clean_text(_pick(row, "company", "brand", "manufacturer"))
+        raw_model = clean_text(_pick(row, "typename", "model", "name", "product"))
+        if not raw_model:
+            continue
+        if not brand_name:
+            brand_name = raw_model.split()[0]
+
+        base_name = raw_model if raw_model.lower().startswith(brand_name.lower()) else f"{brand_name} {raw_model}"
+        cpu_model = _pick(row, "cpu", "cpu_model", "processor")
+        gpu_model = _pick(row, "gpu", "gpu_model")
+        ram_gb = first_int(_pick(row, "ram_gb", "ram"))
+        storage_gb = first_int(_pick(row, "total_storage_gb", "storage_gb", "ssd", "storage"))
+
+        inno = inno_by_key.get(_norm_phone_key(base_name)) or {}
+        release_date = _parse_iso_date(inno.get("release_date"))
+
+        # Distinguish configurations sharing the same TypeName by CPU/RAM/storage.
+        cfg_parts = [p for p in [cpu_model, f"{ram_gb}GB" if ram_gb else None, f"{storage_gb}GB" if storage_gb else None] if p]
+        model_code = slugify(f"{base_name} {' '.join(cfg_parts)}")
+        brand_slug = slugify(brand_name)
+        dedup_key = f"{brand_slug}:{model_code}"
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
+        specs: dict[str, Any] = {}
+        prov: dict[str, Any] = {}
+
+        def set_spec(key: str, val: Any, source: str = "official") -> None:
+            if val is not None and val != "":
+                specs[key] = val
+                prov[key] = source
+
+        set_spec("display_size_in", first_float(_pick(row, "inches", "display_size_in", "screen_size")))
+        res_raw = _pick(row, "screenresolution", "resolution_px", "resolution")
+        if res_raw:
+            m_res = re.search(r"(\d{3,4}\s*x\s*\d{3,4})", res_raw, re.I)
+            set_spec("resolution_px", m_res.group(1).replace(" ", "") if m_res else res_raw)
+        if _pick(row, "ips") == "1":
+            set_spec("panel_type", "ips")
+        set_spec("cpu_model", cpu_model)
+        set_spec("gpu_model", gpu_model)
+        if ram_gb and 1 <= ram_gb <= 256:
+            set_spec("ram_gb", ram_gb)
+        if storage_gb and 16 <= storage_gb <= 16384:
+            set_spec("storage_gb", storage_gb)
+        weight_kg = first_float(_pick(row, "weight_kg", "weight"))
+        if weight_kg and 0.4 <= weight_kg <= 10.0:
+            set_spec("weight_kg", round(weight_kg, 2))
+        set_spec("os", _normalize_laptop_os(_pick(row, "opsys", "os")))
+
+        prov["_dataset"] = {
+            "source": "kaggle_laptop_csv+innoreviews" if inno else "kaggle_laptop_csv",
+            "csv_file": path.name,
+            "release_date": release_date,
+            "inno_score": first_float(inno.get("inno_score")),
+            "score_performance": first_float(inno.get("score_performance")),
+            "score_graphics": first_float(inno.get("score_graphics")),
+            "score_display": first_float(inno.get("score_display")),
+            "score_battery": first_float(inno.get("score_battery")),
+            "score_portability": first_float(inno.get("score_portability")),
+        }
+
+        price_usd = first_float(_pick(row, "price", "price_usd", "launch_price_usd")) or first_float(
+            inno.get("launch_price_usd")
+        )
+        usd_cents = round(price_usd * 100) if price_usd and price_usd > 0 else 0
+        variants = (
+            [
+                {
+                    "slug": "default",
+                    "label": "Standard",
+                    "is_default": True,
+                    "base_price_usd_cents": usd_cents,
+                    "spec_overrides": {},
+                    "regional_prices": [],
+                }
+            ]
+            if usd_cents > 0
+            else []
+        )
+
+        payloads.append(
+            {
+                "source_name": "structured_feed",
+                "external_id": f"kaggle-laptop:{model_code}",
+                "brand_slug": brand_slug,
+                "brand_name": brand_name,
+                "model_code": model_code,
+                "category_slug": "laptops",
+                "name": f"{base_name} ({cpu_model})" if cpu_model else base_name,
+                "summary": {
+                    "en": f"{base_name} laptop with {cpu_model or 'unknown CPU'}"
+                    + (f" and {gpu_model}" if gpu_model else "")
+                    + " imported from Kaggle laptop dataset."
+                },
+                "release_date": release_date,
+                "specs": specs,
+                "provenance": prov,
+                "variants": variants,
+                "images": [],
+                "reviews": [],
+                "benchmarks": [],
+            }
+        )
+
+    payloads.sort(key=lambda p: (p.get("release_date") or "", p["name"]), reverse=True)
+    disambiguate_names(payloads)
+    return payloads[:limit] if limit > 0 else payloads
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Build CanonicalProductPayload[] JSON from free open datasets (no API key required)."
@@ -1483,10 +2167,37 @@ def main() -> int:
         help="GPU dataset: jascalai (2,876 NVIDIA/AMD/Intel incl. RX 9070 XT & Arc B580) or darkstark (121 cited NVIDIA/AMD)",
     )
     parser.add_argument(
+        "--laptop-source",
+        choices=("alexey", "innoreviews", "kaggle"),
+        default="alexey",
+        help="Laptop dataset: alexey (legacy laptops.csv), innoreviews (2024-2026 no-auth), or kaggle (local --laptop-csv enriched w/ innoreviews)",
+    )
+    parser.add_argument(
+        "--laptop-csv",
+        default="",
+        help="Path to local Kaggle laptops CSV when using --laptop-source kaggle",
+    )
+    parser.add_argument(
+        "--min-laptop-year",
+        type=int,
+        default=0,
+        help="Filter InnoReviews laptops by minimum release year (0 = all years)",
+    )
+    parser.add_argument(
         "--phone-source",
-        choices=("gsmarena", "smartprix", "gsma"),
+        choices=("gsmarena", "smartprix", "gsma", "innoreviews", "kaggle"),
         default="gsmarena",
-        help="Smartphone dataset: gsmarena (11,936 full GSMArena devices), smartprix (980 w/ pre-launch), or gsma (legacy)",
+        help="Smartphone dataset: gsmarena (legacy <=2023), smartprix (legacy <=2023), gsma (legacy), innoreviews (2024-2026 no-auth), or kaggle (local --kaggle-csv enriched w/ innoreviews)",
+    )
+    parser.add_argument(
+        "--kaggle-csv",
+        default="",
+        help="Path to local Kaggle smartphones CSV when using --phone-source kaggle",
+    )
+    parser.add_argument(
+        "--no-merge-innoreviews",
+        action="store_true",
+        help="Disable automatic InnoReviews enrichment when using --phone-source kaggle",
     )
     parser.add_argument(
         "--min-phone-year",
@@ -1533,9 +2244,22 @@ def main() -> int:
         payloads.extend(cpus)
         counts["cpus"] = len(cpus)
     if "laptops" in selected:
-        laptops = build_laptops(args.limit_per_category)
+        if args.laptop_source == "innoreviews":
+            laptops = build_laptops_innoreviews(args.limit_per_category, args.min_laptop_year)
+            counts["laptops_innoreviews"] = len(laptops)
+        elif args.laptop_source == "kaggle":
+            if not args.laptop_csv:
+                parser.error("--laptop-csv is required when using --laptop-source kaggle")
+            laptops = build_laptops_kaggle(
+                args.laptop_csv,
+                args.limit_per_category,
+                merge_innoreviews=not args.no_merge_innoreviews,
+            )
+            counts["laptops_kaggle"] = len(laptops)
+        else:
+            laptops = build_laptops(args.limit_per_category)
+            counts["laptops"] = len(laptops)
         payloads.extend(laptops)
-        counts["laptops"] = len(laptops)
     if "tvs" in selected or "smart-tvs" in selected:
         tvs = build_tvs_energystar(args.limit_per_category)
         payloads.extend(tvs)
@@ -1553,6 +2277,21 @@ def main() -> int:
             phones = build_smartphones_smartprix(args.limit_per_category, include_prelaunch=not args.skip_prelaunch)
             payloads.extend(phones)
             counts["smartphones_smartprix"] = len(phones)
+        elif args.phone_source == "innoreviews":
+            phones = build_smartphones_innoreviews(args.limit_per_category, args.min_phone_year)
+            payloads.extend(phones)
+            counts["smartphones_innoreviews"] = len(phones)
+        elif args.phone_source == "kaggle":
+            if not args.kaggle_csv:
+                parser.error("--kaggle-csv is required when using --phone-source kaggle")
+            phones = build_smartphones_kaggle(
+                args.kaggle_csv,
+                args.limit_per_category,
+                args.min_phone_year,
+                merge_innoreviews=not args.no_merge_innoreviews,
+            )
+            payloads.extend(phones)
+            counts["smartphones_kaggle"] = len(phones)
         else:
             phones = build_legacy_phones(args.limit_per_category)
             payloads.extend(phones)

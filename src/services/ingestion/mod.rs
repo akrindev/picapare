@@ -51,6 +51,8 @@ pub struct CanonicalProductPayload {
     #[serde(default)]
     pub summary: LocalizedText,
     #[serde(default)]
+    pub release_date: Option<String>,
+    #[serde(default)]
     pub specs: Value,
     #[serde(default)]
     pub provenance: Value,

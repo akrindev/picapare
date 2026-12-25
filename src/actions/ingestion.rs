@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use laravel::db;
 use laravel::model::{create, update};
+use laravel::time::civil::Date;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -302,7 +303,12 @@ async fn process_record(
         model_code: payload.model_code.clone(),
         name: payload.name.clone(),
         summary: payload.summary.clone(),
-        release_date: None,
+        release_date: payload
+            .release_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<Date>().ok()),
         status: None,
         base_specs: payload.specs.clone(),
         spec_provenance: payload.provenance.clone(),
