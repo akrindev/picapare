@@ -18,7 +18,7 @@ pub async fn public_settings(mut request: Request, next: Next) -> laravel::Resul
     let settings = site_settings::load().await?;
     let config = laravel::config();
     let origin = config.app.url.trim_end_matches('/');
-    let path = request.path();
+    let path = request.path().trim_end_matches('/');
     let suffix = path
         .trim_start_matches('/')
         .split_once('/')

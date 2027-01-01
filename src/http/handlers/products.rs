@@ -1,4 +1,4 @@
-use laravel::head::{self, Head, schema};
+use laravel::head::{self, Head, OgImage, OgType, schema};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
@@ -68,7 +68,19 @@ pub async fn show(
     let gallery = build_gallery(&product.images, active_variant_id, locale).await;
     let primary_image = gallery.first().cloned();
     let summary = product.summary.resolve(locale);
-    let mut metadata = Head::new().title(format!("{} {}", product.brand.name, product.name));
+    let title = if product
+        .name
+        .to_lowercase()
+        .starts_with(&product.brand.name.to_lowercase())
+    {
+        product.name.clone()
+    } else {
+        format!("{} {}", product.brand.name, product.name)
+    };
+    let mut metadata = Head::new().title(title).og_type(OgType::Other("product".to_owned()));
+    if let Some(url) = primary_image.as_ref().and_then(|image| image.url.as_deref()) {
+        metadata = metadata.og_image(OgImage::new(url).alt(&product.name));
+    }
     if !summary.is_empty() {
         metadata = metadata.description(summary);
     }

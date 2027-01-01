@@ -113,6 +113,15 @@ async fn sitemap_index_splits_published_translations_only(app: Application) -> l
         .assert_see_html("<lastmod>")
         .assert_dont_see(&format!("/p/{}</loc>", draft.slug));
 
+    for path in [
+        "/sitemaps/nope.xml",
+        "/sitemaps/products-xx-1.xml",
+        "/sitemaps/products-en-0.xml",
+        "/sitemaps/products-en-99.xml",
+    ] {
+        app.get(path).await.assert_not_found();
+    }
+
     let pages = app.get("/sitemaps/pages.xml").await;
     pages
         .assert_ok()

@@ -76,16 +76,18 @@ export default function ProductShow({
     ]);
 
     const resolvedActivePrice = resolveVariantPrice(activeVariant, currency, exchangeRates);
-    const activePriceFormatted = resolvedActivePrice
-        ? formatMinorAmount(resolvedActivePrice.amountMinor, resolvedActivePrice.currency, locale)
-        : '—';
-    const priceCaption = !resolvedActivePrice
-        ? t.common.noPrice
-        : resolvedActivePrice.isRegionalOverride
-          ? t.product.regionalPriceNote
-          : resolvedActivePrice.currency !== 'USD'
-            ? t.product.convertedPriceNote
-            : null;
+    const activePriceFormatted =
+        resolvedActivePrice && resolvedActivePrice.amountMinor > 0
+            ? formatMinorAmount(resolvedActivePrice.amountMinor, resolvedActivePrice.currency, locale)
+            : '—';
+    const priceCaption =
+        !resolvedActivePrice || resolvedActivePrice.amountMinor <= 0
+            ? t.common.noPrice
+            : resolvedActivePrice.isRegionalOverride
+              ? t.product.regionalPriceNote
+              : resolvedActivePrice.currency !== 'USD'
+                ? t.product.convertedPriceNote
+                : null;
     const effectiveCompleteness = Math.max(
         0,
         Math.min(

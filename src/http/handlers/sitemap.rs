@@ -195,6 +195,7 @@ pub async fn llms() -> laravel::Result<Response> {
     let posts = BlogPost::query()
         .filter(BlogPost::status.eq(BlogStatus::Published))
         .order_by(BlogPost::published_at.desc())
+        .order_by(BlogPost::id.desc())
         .limit(12)
         .get()
         .await?;
