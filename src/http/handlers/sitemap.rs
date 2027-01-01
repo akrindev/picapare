@@ -179,6 +179,14 @@ async fn page_entries() -> laravel::Result<Vec<Entry>> {
     Ok(entries)
 }
 
+pub async fn robots() -> laravel::Result<Response> {
+    let body = include_str!("../../../public/robots.txt")
+        .replace("https://picabooth.id/sitemap.xml", &format!("{}/sitemap.xml", origin()));
+    Ok(body
+        .into_response()
+        .with_header("content-type", "text/plain; charset=utf-8"))
+}
+
 pub async fn llms() -> laravel::Result<Response> {
     let origin = origin();
     let categories = Category::query()

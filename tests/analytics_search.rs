@@ -133,6 +133,18 @@ async fn sitemap_index_splits_published_translations_only(app: Application) -> l
 }
 
 #[laravel::test]
+async fn robots_txt_is_served_with_sitemap_line(app: Application) -> laravel::Result<()> {
+    let origin = laravel::config().app.url.trim_end_matches('/').to_owned();
+    let response = app.get("/robots.txt").await;
+    response
+        .assert_ok()
+        .assert_see_html("Disallow: /admin/")
+        .assert_see_html("User-agent: GPTBot")
+        .assert_see_html(&format!("Sitemap: {origin}/sitemap.xml"));
+    Ok(())
+}
+
+#[laravel::test]
 async fn llms_txt_describes_the_catalog_for_ai_search(app: Application) -> laravel::Result<()> {
     let response = app.get("/llms.txt").await;
     response
