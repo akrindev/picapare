@@ -1,5 +1,5 @@
 use laravel::db::{self, col};
-use laravel::head::{self, Head, schema};
+use laravel::head::{self, Head, OgImage, OgType, schema};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
@@ -58,7 +58,10 @@ pub async fn show(Params((locale, slug)): Params<(Locale, String)>, request: Req
 
     let title = post.title.resolve(locale);
     let excerpt = post.excerpt.resolve(locale);
-    let mut metadata = Head::new().title(title);
+    let mut metadata = Head::new().title(title).og_type(OgType::Article);
+    if let Some(url) = post.cover_image_url.as_deref().filter(|url| !url.is_empty()) {
+        metadata = metadata.og_image(OgImage::new(url).alt(title));
+    }
     if !excerpt.is_empty() {
         metadata = metadata.description(excerpt);
     }

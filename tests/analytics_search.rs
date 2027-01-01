@@ -1,4 +1,4 @@
-use app::models::{BlogPost, Product, ProductImage, User};
+use app::models::{BlogPost, Comparison, Product, ProductImage, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -30,6 +30,12 @@ async fn localized_head_is_visible_without_javascript(app: Application) -> larav
         .meta("description", "Bandingkan produk")
         .link("canonical", &format!("{origin}/id"));
     response.assert_see_html("hreflang=\"ar\"");
+    response.assert_see_html("hreflang=\"x-default\"");
+    response
+        .assert_head()
+        .meta("og:type", "website")
+        .meta("og:site_name", "PICAPARE")
+        .meta("twitter:card", "summary_large_image");
     app.get("/ja")
         .await
         .assert_head()
@@ -38,7 +44,8 @@ async fn localized_head_is_visible_without_javascript(app: Application) -> larav
         .await
         .assert_head()
         .missing("google-site-verification")
-        .missing("canonical");
+        .missing("canonical")
+        .meta("robots", "noindex, nofollow");
     Ok(())
 }
 
@@ -77,24 +84,62 @@ async fn structured_data_tracks_the_switch_and_escapes_text(app: Application) ->
 }
 
 #[laravel::test]
-async fn sitemap_includes_published_translations_only(app: Application) -> laravel::Result<()> {
+async fn sitemap_index_splits_published_translations_only(app: Application) -> laravel::Result<()> {
     let product = Product::factory().published().create().await?;
     create!(ProductImage::factory().primary() { product: &product }).await?;
     let draft = Product::factory().create().await?;
     let post = BlogPost::factory().published().create().await?;
     let unpublished = BlogPost::factory().create().await?;
-    let response = app.get("/sitemap.xml").await;
-    response
+    let featured = create!(Comparison::factory() { is_featured: true }).await?;
+    let origin = laravel::config().app.url.trim_end_matches('/').to_owned();
+
+    let index = app.get("/sitemap.xml").await;
+    index
+        .assert_ok()
+        .assert_see_html("<sitemapindex")
+        .assert_see_html(&format!("{origin}/sitemaps/pages.xml</loc>"))
+        .assert_see_html(&format!("{origin}/sitemaps/products-en-1.xml</loc>"))
+        .assert_see_html(&format!("{origin}/sitemaps/products-ar-1.xml</loc>"))
+        .assert_dont_see(&format!("/p/{}</loc>", product.slug));
+
+    let products = app.get("/sitemaps/products-en-1.xml").await;
+    products
         .assert_ok()
         .assert_see_html("<urlset")
-        .assert_dont_see("/admin")
-        .assert_dont_see(&format!("/p/{}</loc>", draft.slug))
-        .assert_dont_see(&format!("/blog/{}</loc>", unpublished.slug));
-    for lang in ["en", "id", "ar", "ja"] {
-        response
-            .assert_see_html(&format!("/{lang}/p/{}</loc>", product.slug))
-            .assert_see_html(&format!("/{lang}/blog/{}</loc>", post.slug));
+        .assert_see_html("xmlns:xhtml=")
+        .assert_see_html(&format!("/en/p/{}</loc>", product.slug))
+        .assert_see_html(&format!("hreflang=\"id\" href=\"{origin}/id/p/{}\"", product.slug))
+        .assert_see_html("hreflang=\"x-default\"")
+        .assert_see_html("<lastmod>")
+        .assert_dont_see(&format!("/p/{}</loc>", draft.slug));
+
+    for path in [
+        "/sitemaps/nope.xml",
+        "/sitemaps/products-xx-1.xml",
+        "/sitemaps/products-en-0.xml",
+        "/sitemaps/products-en-99.xml",
+    ] {
+        app.get(path).await.assert_not_found();
     }
+
+    let pages = app.get("/sitemaps/pages.xml").await;
+    pages
+        .assert_ok()
+        .assert_see_html(&format!("/en/blog/{}</loc>", post.slug))
+        .assert_see_html(&format!("/en/compare/s/{}</loc>", featured.short_slug))
+        .assert_dont_see("/admin")
+        .assert_dont_see(&format!("/blog/{}</loc>", unpublished.slug));
+    Ok(())
+}
+
+#[laravel::test]
+async fn llms_txt_describes_the_catalog_for_ai_search(app: Application) -> laravel::Result<()> {
+    let response = app.get("/llms.txt").await;
+    response
+        .assert_ok()
+        .assert_see_html("# PICAPARE")
+        .assert_see_html("/sitemap.xml")
+        .assert_see_html("Methodology");
     Ok(())
 }
 

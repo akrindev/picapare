@@ -114,7 +114,10 @@ export function computeSlotMetrics(
         const groupScores = (slot.computedScores?.groups ?? {}) as Record<string, number | null>;
         const priceInfo = resolveVariantPrice(slot.activeVariant, currency, rates);
         const priceMinor = priceInfo && priceInfo.amountMinor > 0 ? priceInfo.amountMinor : null;
-        const priceFormatted = priceInfo ? formatMinorAmount(priceInfo.amountMinor, priceInfo.currency, locale) : '—';
+        const priceFormatted =
+            priceInfo && priceInfo.amountMinor > 0
+                ? formatMinorAmount(priceInfo.amountMinor, priceInfo.currency, locale)
+                : '—';
 
         const balancedComputed = balancedPreset ? computeWeightedScore(groupScores, balancedPreset.weights) : null;
         const balancedScore =

@@ -134,7 +134,7 @@ export function RelatedCards({
                                         {item.overallScore !== null ? formatScore(item.overallScore) : '—'}
                                     </span>
                                     <span className="truncate text-muted-foreground">
-                                        {item.price
+                                        {item.price && item.price.amountMinor > 0
                                             ? formatMinorAmount(item.price.amountMinor, item.price.currency, locale)
                                             : t.common.noPrice}
                                     </span>

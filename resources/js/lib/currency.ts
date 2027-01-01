@@ -103,7 +103,7 @@ export function formatPrice(
     locale: Locale,
 ): string {
     const resolved = resolveVariantPrice(variant, currency, rates);
-    if (!resolved) return '—';
+    if (!resolved || resolved.amountMinor <= 0) return '—';
     return formatMinorAmount(resolved.amountMinor, resolved.currency, locale);
 }
 
