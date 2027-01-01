@@ -106,6 +106,8 @@ pub fn routes(route: &mut Router) {
         });
 
     route.get("/sitemap.xml", sitemap::show);
+    route.get("/sitemaps/{file}", sitemap::show_child);
+    route.get("/llms.txt", sitemap::llms);
     route.get("/{locale}", home::show);
     route.get("/{locale}/c/{category}", categories::show);
     route.get("/{locale}/p/{product}", products::show);
