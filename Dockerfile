@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY .cargo/ .cargo/
 COPY database/ database/
+COPY public/robots.txt public/robots.txt
 COPY src/ src/
 
 RUN cargo build --release --locked
