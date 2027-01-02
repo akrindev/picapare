@@ -84,10 +84,31 @@ pub async fn show(
     if !summary.is_empty() {
         metadata = metadata.description(summary);
     }
-    if request.extension::<SiteSettings>().is_some_and(|s| s.structured_data) {
+    // Google requires offers, review, or aggregateRating on a Product snippet.
+    // Picapare has no ratings, so only priced variants may emit Product schema;
+    // an unknown price is not a price of zero and must not be invented.
+    if request.extension::<SiteSettings>().is_some_and(|s| s.structured_data)
+        && let Some(price) = active_variant
+            .as_ref()
+            .map(|variant| &variant.price)
+            .filter(|price| price.amount_minor > 0)
+    {
+        let decimals = usize::from(price.currency.minor_decimals());
+        let divisor = 10_i64.pow(price.currency.minor_decimals().into());
+        let amount = if decimals == 0 {
+            price.amount_minor.to_string()
+        } else {
+            format!(
+                "{}.{:0width$}",
+                price.amount_minor / divisor,
+                price.amount_minor % divisor,
+                width = decimals
+            )
+        };
         let mut item = schema::Product::new()
             .name(&product.name)
-            .brand(schema::Brand::new().name(&product.brand.name));
+            .brand(schema::Brand::new().name(&product.brand.name))
+            .offers(schema::Offer::new().price(amount).currency(price.currency.as_str()));
         if !summary.is_empty() {
             item = item.description(summary);
         }
