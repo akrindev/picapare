@@ -1,4 +1,4 @@
-use app::models::{BlogPost, Comparison, Product, ProductImage, User};
+use app::models::{BlogPost, Comparison, Currency, Product, ProductImage, ProductVariant, User, VariantRegionalPrice};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -54,6 +54,11 @@ async fn structured_data_tracks_the_switch_and_escapes_text(app: Application) ->
     let admin = User::factory().admin().create().await?;
     let product = create!(Product::factory().published() { name: "A </script><script>bad()</script>" }).await?;
     create!(ProductImage::factory().primary() { product: &product }).await?;
+    ProductVariant::factory()
+        .for_(ProductVariant::product, &product)
+        .default_variant()
+        .create()
+        .await?;
     let post = BlogPost::factory().published().create().await?;
     let product_path = format!("/en/p/{}", product.slug);
     let blog_path = format!("/ja/blog/{}", post.slug);
@@ -64,6 +69,9 @@ async fn structured_data_tracks_the_switch_and_escapes_text(app: Application) ->
         .assert_redirect();
     let response = app.get(&product_path).await;
     response.assert_ok().assert_head().schema("Product");
+    response.assert_see_html("\"offers\"");
+    response.assert_see_html("\"price\":\"499.00\"");
+    response.assert_see_html("\"priceCurrency\":\"USD\"");
     response.assert_dont_see_html("</script><script>bad()");
     app.get(&blog_path)
         .await
@@ -80,6 +88,67 @@ async fn structured_data_tracks_the_switch_and_escapes_text(app: Application) ->
     for path in [&product_path, &blog_path] {
         app.get(path).await.assert_ok().assert_dont_see("application/ld+json");
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn product_structured_data_requires_a_positive_price(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    app.put("/admin/settings")
+        .acting_as(&admin)
+        .json(settings())
+        .await
+        .assert_redirect();
+
+    let unpriced = Product::factory().published().create().await?;
+    create!(ProductImage::factory().primary() { product: &unpriced }).await?;
+    ProductVariant::factory()
+        .for_(ProductVariant::product, &unpriced)
+        .default_variant()
+        .state(|variant, _| variant.base_price_usd_cents(0))
+        .create()
+        .await?;
+    app.get(format!("/en/p/{}", unpriced.slug))
+        .await
+        .assert_ok()
+        .assert_dont_see("application/ld+json");
+
+    let variantless = Product::factory().published().create().await?;
+    create!(ProductImage::factory().primary() { product: &variantless }).await?;
+    app.get(format!("/en/p/{}", variantless.slug))
+        .await
+        .assert_ok()
+        .assert_dont_see("application/ld+json");
+    Ok(())
+}
+
+#[laravel::test]
+async fn product_structured_data_uses_the_resolved_regional_price(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    app.put("/admin/settings")
+        .acting_as(&admin)
+        .json(settings())
+        .await
+        .assert_redirect();
+
+    let product = Product::factory().published().create().await?;
+    create!(ProductImage::factory().primary() { product: &product }).await?;
+    let variant = ProductVariant::factory()
+        .for_(ProductVariant::product, &product)
+        .default_variant()
+        .state(|variant, _| variant.base_price_usd_cents(0))
+        .create()
+        .await?;
+    VariantRegionalPrice::factory()
+        .for_(VariantRegionalPrice::variant, &variant)
+        .state(|price, _| price.currency(Currency::Idr).amount_minor(15_999_000))
+        .create()
+        .await?;
+
+    let response = app.get(format!("/id/p/{}?currency=IDR", product.slug)).await;
+    response.assert_ok().assert_head().schema("Product");
+    response.assert_see_html("\"price\":\"15999000\"");
+    response.assert_see_html("\"priceCurrency\":\"IDR\"");
     Ok(())
 }
 

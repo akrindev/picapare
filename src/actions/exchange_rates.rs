@@ -166,22 +166,23 @@ pub fn resolve_variant_price(
     }
 }
 
-pub fn format_minor_amount(amount_minor: i64, currency: Currency) -> String {
+/// The bare decimal amount for a minor-unit value, e.g. `499.00` for 49900 USD
+/// cents and `15999000` for an IDR amount. Structured data needs this shape;
+/// display code wants [`format_minor_amount`] instead.
+pub fn minor_amount_decimal(amount_minor: i64, currency: Currency) -> String {
     let decimals = usize::from(currency.minor_decimals());
     if decimals == 0 {
-        return format!("{} {amount_minor}", currency.as_str());
+        return amount_minor.to_string();
     }
 
     let divisor = 10_u64.pow(decimals as u32);
     let sign = if amount_minor < 0 { "-" } else { "" };
     let abs = amount_minor.unsigned_abs();
-    format!(
-        "{} {sign}{}.{:0width$}",
-        currency.as_str(),
-        abs / divisor,
-        abs % divisor,
-        width = decimals
-    )
+    format!("{sign}{}.{:0width$}", abs / divisor, abs % divisor, width = decimals)
+}
+
+pub fn format_minor_amount(amount_minor: i64, currency: Currency) -> String {
+    format!("{} {}", currency.as_str(), minor_amount_decimal(amount_minor, currency))
 }
 
 pub async fn load_rate_map() -> laravel::Result<HashMap<Currency, Decimal>> {
