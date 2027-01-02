@@ -7,7 +7,7 @@ use crate::actions::catalog::{
     active_scores_for, benchmark_dtos, brand_dto, build_gallery, build_product_summaries, build_spec_groups,
     category_ref, overall_score, review_dtos, select_active_variant, sorted_variants, variant_detail_dto,
 };
-use crate::actions::exchange_rates::load_rate_map;
+use crate::actions::exchange_rates::{load_rate_map, minor_amount_decimal};
 use crate::actions::localization::{ResolvedPreferences, resolve_from_request};
 use crate::actions::site_settings::SiteSettings;
 use crate::actions::variants::effective_specs;
@@ -93,22 +93,14 @@ pub async fn show(
             .map(|variant| &variant.price)
             .filter(|price| price.amount_minor > 0)
     {
-        let decimals = usize::from(price.currency.minor_decimals());
-        let divisor = 10_i64.pow(price.currency.minor_decimals().into());
-        let amount = if decimals == 0 {
-            price.amount_minor.to_string()
-        } else {
-            format!(
-                "{}.{:0width$}",
-                price.amount_minor / divisor,
-                price.amount_minor % divisor,
-                width = decimals
-            )
-        };
         let mut item = schema::Product::new()
             .name(&product.name)
             .brand(schema::Brand::new().name(&product.brand.name))
-            .offers(schema::Offer::new().price(amount).currency(price.currency.as_str()));
+            .offers(
+                schema::Offer::new()
+                    .price(minor_amount_decimal(price.amount_minor, price.currency))
+                    .currency(price.currency.as_str()),
+            );
         if !summary.is_empty() {
             item = item.description(summary);
         }
